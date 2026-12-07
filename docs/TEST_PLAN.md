@@ -1,0 +1,81 @@
+# Plan de pruebas — Santalla AV
+
+Regla de oro: **nunca se usa malware real en equipos de producción.** El corpus de este equipo es
+inofensivo (EICAR, marcador simulado, scripts que no se ejecutan, binarios legítimos de Windows).
+Las muestras reales solo pueden analizarse en una VM de laboratorio aislada (sin red de la empresa,
+instantáneas, sin carpetas compartidas con el host).
+
+## 1. Automatizadas (xUnit) — `dotnet test`
+
+| Área | Archivo | Qué se verifica |
+|---|---|---|
+| Hash | `EngineTests` | SHA-256/SHA-1/MD5 con vectores conocidos |
+| Puntuación | `ScoringTests` | VT 0 detecciones ≠ Seguro; 1 motor ≠ Malicioso; heurística limitada a Sospechoso; firma válida no anula detección fuerte; lista blanca gana; refuerzo de señales independientes; análisis incompleto → Desconocido |
+| YARA | `EngineTests`, `YaraPipelineTests` | Parseo de salida de yara64 4.6 (metadatos `clave =valor`), validación sintáctica, rechazo por rendimiento, rechazo por falso positivo en corpus benigno, aprobación humana obligatoria, aislamiento de una regla corrupta |
+| ClamAV | `EngineTests` | Protocolo clamd (respuestas OK/FOUND/ERROR), fecha de cabecera CVD |
+| Heurística | `EngineTests` | Download cradle de PowerShell, ofuscación con acentos graves, script administrativo NO marcado, PE con sección UPX y doble extensión |
+| Authenticode | `EngineTests` | Binario de Windows firmado por catálogo = confianza; PE firmado y alterado = `sig.tampered` |
+| ZIP | `EngineTests`, `ScanIntegrationTests` | Path traversal, bomba de compresión, detección dentro de ZIP y propagación al contenedor |
+| Extremo a extremo | `ScanIntegrationTests` | Análisis sin Internet, lista negra/blanca, caché e invalidación al cambiar reglas, exclusiones, cuarentena automática y restauración |
+| Cuarentena | `QuarantineTests` | Ida y vuelta multibloque (3 MiB), contenido no legible en el blob, detección de manipulación, no sobrescribir al restaurar, eliminación definitiva |
+| Inteligencia | `IntelTests` | Parsers de VirusTotal, Feodo, MalwareBazaar, ThreatFox, URLhaus, YARAify (filtro de licencia/TLP), deduplicación y fusión de confianza, falso positivo no reactivable, caché VT sin red, cuotas, política de envío |
+| Actualizaciones | `UpdateTests` | Paquete completo + delta firmados, revocación, rollback manual y automático, paquete alterado, firmado con otra clave, downgrade, reglas de terceros distribuidas compiladas sin texto |
+
+Requisitos: `tools\yara` presente (lo usa el motor real). ClamAV **no** es necesario para la suite.
+
+## 2. Laboratorio manual (CLI) — `tests\lab\build-lab.ps1`
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tests\lab\build-lab.ps1 -Out .lab\samples
+$env:SANTALLA_HOME = "$PWD\.lab\client"
+santalla clamav start
+santalla scan .lab\samples --all --no-reputation
+```
+
+Resultado esperado (verificado el 2026-12-07):
+
+| Muestra | Esperado | Obtenido |
+|---|---|---|
+| `malicious-sim\lab-sample.bin` | Malicioso (YARA) | Malicioso 100 |
+| `malicious-sim\nested.zip` (marcador dentro) | Malicioso (miembro + contenedor) | Malicioso 100 |
+| `malicious-sim\eicar.com` | Detectado | **Lo elimina Microsoft Defender** al crearse (coexistencia correcta). ClamAV detecta EICAR enviado desde memoria por INSTREAM: `Eicar-Test-Signature FOUND` |
+| `suspicious\downloader.ps1` | Sospechoso/Malicioso | Malicioso 78 (heurística + YARA) |
+| `suspicious\wipe-backups.bat` | Sospechoso | Sospechoso 60 |
+| `suspicious\defender-off.ps1` | Sospechoso | Sospechoso 40 |
+| `suspicious\README_DECRYPT.txt` | Sospechoso | Sospechoso 35 |
+| `benign\notepad.exe`, `calc.exe` | Seguro (firma de catálogo) | Seguro |
+| `benign\notas.txt` | Seguro | Seguro |
+| `benign\backup-admin.ps1` | No malicioso | Desconocido (script sin firma ni reputación) |
+| `benign\unsigned-tool.exe` | No malicioso | Desconocido |
+
+## 3. Falsos positivos y rendimiento (medido 2026-12-07, i/o local, 1 885 reglas YARA + 3,64 M firmas ClamAV)
+
+| Conjunto | Archivos | Falsos positivos | Tiempo |
+|---|---|---|---|
+| `C:\Windows\System32\drivers` | 760 | 0 | 15 s |
+| `C:\Program Files\Common Files` | 282 | 0 | 6 s |
+| Primer análisis combinado (perfil del cliente) | 1 053 | 0 | 299 s (ver problemas conocidos) |
+
+Desglose por motor (drivers): Authenticode 5,7 s · YARA 4,9 s · ClamAV 1,7 s · PE 0,8 s · hash 0,2 s.
+Memoria: CLI/GUI ≈ 140 MB; clamd ≈ 960 MB con las bases oficiales completas.
+
+## 4. Pipeline de inteligencia (Manager) — verificado con datos reales
+
+1. `intel fetch`: Feodo 5 IOC (caducados por antigüedad, correcto); YARAify 1 977 reglas aceptadas,
+   129 rechazadas por licencia no comercial/sin derivados o TLP:AMBER.
+2. `intel validate-yara` (3 000 archivos benignos de Windows + corpus de laboratorio, 197 s):
+   1 881 validadas, 12 rechazadas por sintaxis/rendimiento, **79 rechazadas por falsos positivos**
+   (una regla coincidía con 1 080 archivos de Windows), 5 bloqueadas por Defender (ver problemas conocidos).
+3. `intel approve --all-validated --by …` (solo en laboratorio; en producción revisar regla a regla).
+4. `intel package --publish` → paquete firmado de 0,9 MB, delta automático.
+5. Cliente: `update check` → 1 885 reglas activas en 1 s; sin detecciones de Defender.
+6. Comprobado también: rollback automático cuando la verificación posterior falla.
+
+## 5. Pendiente de probar (no afirmado como funcional)
+
+* Consultas reales a VirusTotal (no hay API key configurada; probado solo con respuestas de ejemplo y caché).
+* MalwareBazaar/ThreatFox/URLhaus con Auth-Key real (parsers probados con datos de ejemplo).
+* Envío de archivos a VirusTotal (`vt submit`): implementado y protegido por política, sin prueba real.
+* GUI: arranque, carga de motores y panel principal verificados; el resto de pantallas sin prueba automatizada de interfaz.
+* Análisis completo de un disco entero; consumo sostenido en equipos lentos.
+* Ejecución sin privilegios de administrador vs. con privilegios (ACL de cuarentena con SYSTEM+Administradores).

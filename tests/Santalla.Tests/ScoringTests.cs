@@ -1,0 +1,131 @@
+using Santalla.Core.Config;
+using Santalla.Core.Models;
+using Santalla.Engine.Scoring;
+using Santalla.Intel.Secrets;
+using Santalla.Intel.VirusTotal;
+
+namespace Santalla.Tests;
+
+public class ScoringTests : IDisposable
+{
+    private readonly TestEnv _env = new();
+    private readonly ScoringPolicy _policy = new();
+    private RiskScorer Scorer => new(_policy);
+
+    private ScanTarget Exe() => TestEnv.Target(_env.File("app.exe", "MZ fake"));
+    private ScanTarget Txt() => TestEnv.Target(_env.File("notes.txt", "hola"));
+
+    private static Finding F(FindingCategory cat, int weight, string engine = "test", string? threat = "T", double conf = 1) =>
+        new() { Engine = engine, Category = cat, RuleId = $"{engine}.{cat}.{weight}", Weight = weight, ThreatName = threat, Confidence = conf };
+
+    private VirusTotalProvider Vt()
+    {
+        using var rt = _env.Runtime();
+        return new VirusTotalProvider(new VirusTotalSettings(), rt.Db.Intel, new SecretStore(_env.Paths.Secrets), Core.NullLog.Instance);
+    }
+
+    [Fact]
+    public void Executable_without_any_evidence_is_unknown_not_safe()
+    {
+        var a = Scorer.Score(Exe(), [], null);
+        Assert.Equal(Verdict.Unknown, a.Verdict);
+    }
+
+    [Fact]
+    public void Non_executable_without_findings_is_safe()
+    {
+        Assert.Equal(Verdict.Safe, Scorer.Score(Txt(), [], null).Verdict);
+    }
+
+    [Fact]
+    public void VirusTotal_zero_detections_alone_does_not_make_exe_safe()
+    {
+        // Recién enviado a VT, 0 detecciones: no es evidencia de legitimidad.
+        var report = new ReputationReport
+        {
+            Source = "VirusTotal", Sha256 = new string('a', 64), Found = true, Undetected = 70,
+            FirstSubmissionDate = DateTimeOffset.UtcNow.AddDays(-1),
+        };
+        var findings = Vt().Interpret(report, _policy);
+        Assert.Empty(findings);
+        Assert.Equal(Verdict.Unknown, Scorer.Score(Exe(), findings, report).Verdict);
+    }
+
+    [Fact]
+    public void VirusTotal_single_engine_detection_is_not_malicious()
+    {
+        var report = new ReputationReport
+        {
+            Source = "VirusTotal", Sha256 = new string('a', 64), Found = true, Malicious = 1, Undetected = 69,
+            EngineDetections = new Dictionary<string, string> { ["EngineX"] = "Gen:Heur.1" },
+        };
+        var a = Scorer.Score(Exe(), Vt().Interpret(report, _policy), report);
+        Assert.True(a.Verdict < Verdict.Malicious, $"veredicto {a.Verdict} score {a.Score}");
+    }
+
+    [Fact]
+    public void VirusTotal_many_engines_is_malicious()
+    {
+        var report = new ReputationReport { Source = "VirusTotal", Sha256 = new string('a', 64), Found = true, Malicious = 40, Undetected = 30, ThreatLabel = "trojan.agent" };
+        var a = Scorer.Score(Exe(), Vt().Interpret(report, _policy), report);
+        Assert.Equal(Verdict.Malicious, a.Verdict);
+        Assert.Equal("trojan.agent", a.ThreatName);
+    }
+
+    [Fact]
+    public void Heuristics_alone_are_capped_below_malicious()
+    {
+        var findings = new[] { F(FindingCategory.Heuristic, 45), F(FindingCategory.Heuristic, 40), F(FindingCategory.Heuristic, 35) };
+        var a = Scorer.Score(Exe(), findings, null);
+        Assert.Equal(Verdict.Suspicious, a.Verdict);
+        Assert.Equal(_policy.HeuristicCap, a.Score);
+    }
+
+    [Fact]
+    public void Valid_signature_does_not_cancel_strong_detection()
+    {
+        var findings = new[] { F(FindingCategory.ClamAv, 90, "ClamAV", "Win.Trojan.X"), F(FindingCategory.DigitalSignature, -30, threat: null) };
+        Assert.Equal(Verdict.Malicious, Scorer.Score(Exe(), findings, null).Verdict);
+    }
+
+    [Fact]
+    public void Valid_signature_reduces_weak_heuristics_and_counts_as_trust()
+    {
+        var findings = new[] { F(FindingCategory.Heuristic, 20), F(FindingCategory.DigitalSignature, -30, threat: null) };
+        var a = Scorer.Score(Exe(), findings, null);
+        Assert.Equal(Verdict.Safe, a.Verdict);
+        Assert.Equal(0, a.Score);
+    }
+
+    [Fact]
+    public void ClamAv_pua_weight_comes_from_policy()
+    {
+        var pua = new Finding { Engine = "ClamAV", Category = FindingCategory.ClamAv, RuleId = "clamav:PUA.Win.Tool.X", Weight = 90, ThreatName = "PUA" };
+        var a = Scorer.Score(Exe(), [pua], null);
+        Assert.Equal(Verdict.Suspicious, a.Verdict);
+    }
+
+    [Fact]
+    public void Whitelist_wins()
+    {
+        var findings = new[] { F(FindingCategory.Whitelist, 0), F(FindingCategory.ClamAv, 90) };
+        Assert.Equal(Verdict.Safe, Scorer.Score(Exe(), findings, null).Verdict);
+    }
+
+    [Fact]
+    public void Independent_medium_signals_reinforce()
+    {
+        var a = Scorer.Score(Exe(), [F(FindingCategory.Yara, 50), F(FindingCategory.Reputation, 50)], null);
+        Assert.Equal(75, a.Score);
+        Assert.Equal(Verdict.Malicious, a.Verdict);
+    }
+
+    [Fact]
+    public void Incomplete_analysis_yields_unknown()
+    {
+        var a = Scorer.Score(Txt(), [Engine.PerFileEngine.Incomplete("ClamAV", "timeout")], null);
+        Assert.Equal(Verdict.Unknown, a.Verdict);
+    }
+
+    public void Dispose() => _env.Dispose();
+}

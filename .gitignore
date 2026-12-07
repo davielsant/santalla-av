@@ -1,0 +1,12 @@
+bin/
+obj/
+tools/
+*.user
+.vs/
+TestResults/
+rules/yara/external/
+*.db
+*.db-wal
+*.db-shm
+keys/private*
+.lab/

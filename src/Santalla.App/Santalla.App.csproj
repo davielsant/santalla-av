@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <!-- Solo para el icono de bandeja (NotifyIcon); se evitan los usings implícitos de WinForms. -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>SantallaAV</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Santalla.Host\Santalla.Host.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,102 @@
+using Santalla.Core.Abstractions;
+using Santalla.Core.Config;
+using Santalla.Core.Models;
+
+namespace Santalla.Engine.Scoring;
+
+/// <summary>
+/// Combina hallazgos en una puntuación 0..100 y un veredicto.
+///
+/// 1. Lista blanca → Seguro.
+/// 2. Hallazgos heurísticos: se suman y se recortan a <see cref="ScoringPolicy.HeuristicCap"/>.
+/// 3. Resto de hallazgos positivos (y el bloque heurístico) se combinan como probabilidades
+///    independientes: score = 100·(1 − Π(1 − wᵢ·cᵢ/100)). Dos indicios medios refuerzan sin sumar linealmente.
+/// 4. Señales de confianza (firma digital válida, reputación limpia) restan, pero nunca frente a
+///    una detección fuerte (≥ umbral de malicioso).
+/// 5. Sin indicios: Seguro solo si el análisis fue completo y, para ejecutables, hay evidencia
+///    positiva; en otro caso Desconocido.
+/// </summary>
+public sealed class RiskScorer(ScoringPolicy policy) : IRiskScorer
+{
+    public static readonly string[] ExecutableExtensions =
+    [
+        ".exe", ".dll", ".scr", ".com", ".pif", ".cpl", ".sys", ".ocx", ".msi", ".ps1", ".psm1", ".bat", ".cmd",
+        ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta", ".lnk", ".jar", ".sct",
+    ];
+
+    public Assessment Score(ScanTarget target, IReadOnlyList<Finding> findings, ReputationReport? reputation)
+    {
+        var explanation = new List<string>();
+        if (findings.Any(f => f.Category == FindingCategory.Whitelist))
+            return new Assessment { Verdict = Verdict.Safe, Score = 0, Findings = findings, Explanation = ["Hash en la lista blanca"] };
+
+        var adjusted = findings.Select(Adjust).ToList();
+        var positives = adjusted.Where(f => f.Weight > 0).ToList();
+        var heuristic = positives.Where(f => f.Category is FindingCategory.Heuristic or FindingCategory.Behavior).ToList();
+        var others = positives.Except(heuristic).ToList();
+
+        var contributions = others.Select(f => f.Weight * f.Confidence).ToList();
+        if (heuristic.Count > 0)
+        {
+            var sum = heuristic.Sum(f => f.Weight * f.Confidence);
+            var capped = Math.Min(sum, policy.HeuristicCap);
+            contributions.Add(capped);
+            explanation.Add($"Heurística: {heuristic.Count} indicios, {sum:F0} puntos (máx. {policy.HeuristicCap})");
+        }
+
+        var combined = 100 * (1 - contributions.Aggregate(1.0, (acc, c) => acc * (1 - Math.Clamp(c, 0, 100) / 100.0)));
+        var strongest = others.Count == 0 ? 0 : others.Max(f => f.Weight * f.Confidence);
+        foreach (var f in others.OrderByDescending(f => f.Weight * f.Confidence))
+            explanation.Add($"{f.Engine}: {f.ThreatName ?? f.RuleId} ({f.Weight * f.Confidence:F0})");
+
+        var trust = adjusted.Where(f => f.Weight < 0).ToList();
+        if (trust.Count > 0 && strongest < policy.MaliciousThreshold)
+        {
+            var bonus = trust.Sum(f => f.Weight * f.Confidence);
+            combined += bonus;
+            explanation.AddRange(trust.Select(f => $"Confianza: {f.Description} {f.Evidence} ({f.Weight * f.Confidence:F0})"));
+        }
+
+        var score = (int)Math.Round(Math.Clamp(combined, 0, 100));
+        var threat = positives.OrderByDescending(f => f.Weight * f.Confidence).FirstOrDefault(f => f.ThreatName is not null)?.ThreatName;
+
+        Verdict verdict;
+        if (score >= policy.MaliciousThreshold) verdict = Verdict.Malicious;
+        else if (score >= policy.SuspiciousThreshold) verdict = Verdict.Suspicious;
+        else
+        {
+            var incomplete = findings.Any(f => f.RuleId == "analysis.incomplete");
+            var executable = ExecutableExtensions.Contains(target.Extension) || findings.Any(f => f.Engine == "Heuristic.PE");
+            var hasTrust = trust.Count > 0;
+            if (incomplete && !hasTrust)
+            {
+                verdict = Verdict.Unknown;
+                explanation.Add("Análisis incompleto: " + string.Join("; ", findings.Where(f => f.RuleId == "analysis.incomplete").Select(f => f.Evidence)));
+            }
+            else if (executable && policy.RequireTrustEvidenceForExecutables && !hasTrust)
+            {
+                verdict = Verdict.Unknown;
+                explanation.Add("Ejecutable sin indicios pero sin evidencia de legitimidad (firma, reputación o lista blanca)");
+            }
+            else
+            {
+                verdict = Verdict.Safe;
+                if (explanation.Count == 0) explanation.Add("Sin indicadores relevantes conocidos");
+            }
+            threat = null;
+        }
+
+        return new Assessment { Verdict = verdict, Score = score, ThreatName = threat, Findings = adjusted, Explanation = explanation };
+    }
+
+    /// <summary>Aplica la política a los pesos que dependen de configuración.</summary>
+    private Finding Adjust(Finding f) => f.Category switch
+    {
+        FindingCategory.ClamAv => f with
+        {
+            Weight = f.RuleId.StartsWith("clamav:PUA.", StringComparison.OrdinalIgnoreCase) ? policy.ClamAvPuaWeight : policy.ClamAvWeight,
+        },
+        FindingCategory.DigitalSignature when f.Weight < 0 => f with { Weight = policy.TrustedSignatureBonus },
+        _ => f,
+    };
+}

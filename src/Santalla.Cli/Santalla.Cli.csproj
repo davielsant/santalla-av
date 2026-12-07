@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>santalla</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Santalla.Host\Santalla.Host.csproj" />
+    <ProjectReference Include="..\Santalla.IntelManager\Santalla.IntelManager.csproj" />
+  </ItemGroup>
+</Project>
