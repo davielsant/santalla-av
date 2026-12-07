@@ -56,7 +56,9 @@ Resultado esperado (verificado el 2026-12-07):
 | `C:\Program Files\Common Files` | 282 | 0 | 6 s |
 | Primer análisis combinado (perfil del cliente) | 1 053 | 0 | 299 s (ver problemas conocidos) |
 
-Desglose por motor (drivers): Authenticode 5,7 s · YARA 4,9 s · ClamAV 1,7 s · PE 0,8 s · hash 0,2 s.
+Desglose por motor (drivers): Authenticode 5,7 s · YARA 4,9 s · PE 0,8 s · hash 0,2 s. **Corrección:** el
+"ClamAV 1,7 s" medido entonces era erróneo: clamd estaba detenido y el motor no analizó. Medición correcta
+(clamscan, solo firmas oficiales, 150 drivers / 96 MB): 254 s. Ver PROJECT_STATUS, problema conocido 3.
 Memoria: CLI/GUI ≈ 140 MB; clamd ≈ 960 MB con las bases oficiales completas.
 
 ## 4. Pipeline de inteligencia (Manager) — verificado con datos reales
@@ -71,8 +73,39 @@ Memoria: CLI/GUI ≈ 140 MB; clamd ≈ 960 MB con las bases oficiales completas.
 5. Cliente: `update check` → 1 885 reglas activas en 1 s; sin detecciones de Defender.
 6. Comprobado también: rollback automático cuando la verificación posterior falla.
 
-## 5. Pendiente de probar (no afirmado como funcional)
+## 5. Fases 2–4 (automatizadas, `ProtectionTests`, `FeedTests`, `YaraPipelineTests`, `UpdateTests`)
 
+| Área | Qué se verifica |
+|---|---|
+| Tiempo real | Un archivo malicioso nuevo en una carpeta vigilada se pone en cuarentena en segundos; uno benigno no genera eventos |
+| Procesos | Office → PowerShell codificado supera el umbral; un script administrativo no |
+| Persistencia | Línea base sin alertas; solo las entradas nuevas generan evento y análisis del ejecutable |
+| Ransomware | Modificar un señuelo produce alerta crítica; cambiar un archivo normal no |
+| Red | Lectura de la tabla TCP con PID propietario |
+| IPC | Estado del host por la tubería; órdenes no permitidas rechazadas |
+| Enriquecimiento | Solo se promueve un hash con ≥15 motores o umbral VT + MalwareBazaar |
+| Listas masivas | Fragmentos ordenados, fusión con deduplicación, búsqueda; peso fuerte solo en ejecutables; firma válida rebaja |
+| LOLDrivers | Malicioso → Malicioso; vulnerable → Sospechoso |
+| YARA-Forge | Imports, reglas privadas dependientes, filtro de licencias NC |
+| Planificador | Respeta intervalos, aísla fallos de una fuente |
+| Secretos | DPAPI de equipo y compatibilidad con el formato anterior de usuario |
+| Generador de reglas | Cadenas comunes exclusivas, texto escapado, regla validada contra laboratorio |
+| Políticas | `policy.json` firmado se fusiona, se revierte con rollback y no admite claves |
+
+Resultado: **65/65 pruebas en verde** (2026-12-07).
+
+### Manual (laboratorio, 2026-12-07)
+
+* `feeds update --force`: ClamAV no oficiales 31 bases; VirusShare 512 listas → 43,3 M MD5 en 21 min; LOLDrivers 2 333 drivers. Total 47 026 377 firmas locales.
+* Falsos positivos de VirusShare en 5 `.Wdf` de Windows → corregido (ver INTEL_SOURCES); reanálisis: 0 FP en 1 042 archivos legítimos.
+* `MiscreantPunch099-Low.ldb` multiplicaba ×12 el tiempo de ClamAV → movida al perfil "all".
+* `santalla protect` + `santalla service status` por la tubería: correcto tras corregir la ACL y el JSON de una línea.
+* `scripts\publish.ps1`: distribución autocontenida de 318 MB que ejecuta `santalla status` sin el SDK.
+* **No ejecutado**: `scripts\install.ps1` (requiere administrador; pendiente de tu confirmación).
+
+## 6. Pendiente de probar (no afirmado como funcional)
+
+* Instalación como servicio real (LocalSystem) y arranque automático tras reinicio.
 * Consultas reales a VirusTotal (no hay API key configurada; probado solo con respuestas de ejemplo y caché).
 * MalwareBazaar/ThreatFox/URLhaus con Auth-Key real (parsers probados con datos de ejemplo).
 * Envío de archivos a VirusTotal (`vt submit`): implementado y protegido por política, sin prueba real.

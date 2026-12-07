@@ -20,6 +20,9 @@ public sealed class PackageBuilder(SantallaDatabase db, SigningKeys keys, ISanta
 {
     private const string Publisher = "Santalla AV Threat Intelligence Manager";
 
+    /// <summary>Política opcional que se distribuye firmada (null = ninguna).</summary>
+    public string? PolicyFile { get; init; }
+
     public BuiltPackage Build(string outputDir, string? channelDir = null)
     {
         Directory.CreateDirectory(outputDir);
@@ -47,6 +50,16 @@ public sealed class PackageBuilder(SantallaDatabase db, SigningKeys keys, ISanta
             [PackageFormat.Ioc] = Encoding.UTF8.GetBytes(PackageFormat.WriteIocs(iocs)),
         };
         if (compiled is not null) full[PackageFormat.YaraCompiled] = compiled;
+        // Administración centralizada opcional: policy.json en el directorio del Manager.
+        if (PolicyFile is { } pf && File.Exists(pf))
+        {
+            var policy = File.ReadAllBytes(pf);
+            if (System.Text.Json.Nodes.JsonNode.Parse(policy) is not System.Text.Json.Nodes.JsonObject p)
+                throw new InvalidOperationException("policy.json debe ser un objeto JSON");
+            if (p.ToJsonString().Contains("apikey", StringComparison.OrdinalIgnoreCase) || p.ToJsonString().Contains("authkey", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("policy.json no puede contener claves de API");
+            full[PackageFormat.Policy] = policy;
+        }
         var counts = new Dictionary<string, long>
         {
             ["signatures"] = signatures.Count,

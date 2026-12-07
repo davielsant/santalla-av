@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
@@ -13,5 +13,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Santalla.Host\Santalla.Host.csproj" />
     <ProjectReference Include="..\..\src\Santalla.IntelManager\Santalla.IntelManager.csproj" />
+    <ProjectReference Include="..\..\src\Santalla.Protection\Santalla.Protection.csproj" />
   </ItemGroup>
 </Project>
+

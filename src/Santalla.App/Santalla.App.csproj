@@ -11,6 +11,6 @@
     <Using Remove="System.Drawing" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\Santalla.Host\Santalla.Host.csproj" />
+    <ProjectReference Include="..\Santalla.Protection\Santalla.Protection.csproj" />
   </ItemGroup>
 </Project>

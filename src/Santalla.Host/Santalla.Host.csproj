@@ -6,6 +6,7 @@
     <ProjectReference Include="..\Santalla.Intel\Santalla.Intel.csproj" />
     <ProjectReference Include="..\Santalla.Quarantine\Santalla.Quarantine.csproj" />
     <ProjectReference Include="..\Santalla.Updater\Santalla.Updater.csproj" />
+    <ProjectReference Include="..\Santalla.Feeds\Santalla.Feeds.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- Reglas YARA propias: se copian junto a los ejecutables que referencian Host. -->

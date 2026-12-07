@@ -19,6 +19,10 @@ public sealed record ScanRequest
     public ThreatAction? OnMaliciousOverride { get; init; }
     /// <summary>Recibe cada resultado (incluidos los seguros) a medida que se produce.</summary>
     public Action<ScanResult>? OnResult { get; init; }
+    /// <summary>Sesión existente (tiempo real): no se crea una entrada nueva en el historial por cada lote.</summary>
+    public long? ExistingScanId { get; init; }
+    /// <summary>Encolar en VirusTotal (sin esperar) los ejecutables desconocidos en lugar de consultarlos en línea.</summary>
+    public bool DeferReputation { get; init; }
 }
 
 /// <summary>
@@ -57,11 +61,12 @@ public sealed class ScanOrchestrator
     public async Task<ScanSummary> ScanAsync(ScanRequest req, IProgress<ScanProgress>? progress, CancellationToken ct)
     {
         var started = DateTimeOffset.UtcNow;
-        var scanId = _db.Operational.BeginScan(req.Kind, string.Join(";", req.Paths.Take(20)));
-        _log.Info($"Análisis {req.Kind} #{scanId} iniciado: {string.Join(", ", req.Paths.Take(5))}{(req.Paths.Count > 5 ? "…" : "")}");
+        var session = req.ExistingScanId is not null;
+        var scanId = req.ExistingScanId ?? _db.Operational.BeginScan(req.Kind, string.Join(";", req.Paths.Take(20)));
+        if (!session) _log.Info($"Análisis {req.Kind} #{scanId} iniciado: {string.Join(", ", req.Paths.Take(5))}{(req.Paths.Count > 5 ? "…" : "")}");
 
         foreach (var y in _engines.OfType<YaraEngine>()) await y.EnsureCompiledAsync(ct);
-        _engineMs.Clear();
+        if (!session) _engineMs.Clear();
         var contentVersion = ContentVersion();
 
         int scanned = 0, errors = 0, skipped = 0, unknown = 0;
@@ -105,9 +110,16 @@ public sealed class ScanOrchestrator
             cancelled = true;
         }
 
-        _db.Operational.EndScan(scanId, scanned, detections.Count, errors, cancelled);
-        _log.Info($"Análisis #{scanId} tiempo por motor: {string.Join(", ", _engineMs.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key}={kv.Value / 1000.0:F1}s"))}");
-        _log.Info($"Análisis #{scanId} {(cancelled ? "cancelado" : "terminado")}: {scanned} archivos, {detections.Count} detecciones, {unknown} desconocidos, {errors} errores");
+        if (!session)
+        {
+            _db.Operational.EndScan(scanId, scanned, detections.Count, errors, cancelled);
+            _log.Info($"Análisis #{scanId} tiempo por motor: {string.Join(", ", _engineMs.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key}={kv.Value / 1000.0:F1}s"))}");
+            _log.Info($"Análisis #{scanId} {(cancelled ? "cancelado" : "terminado")}: {scanned} archivos, {detections.Count} detecciones, {unknown} desconocidos, {errors} errores");
+        }
+        else
+        {
+            _db.Operational.AddToSession(scanId, scanned, detections.Count, errors);
+        }
         return new ScanSummary
         {
             ScanId = scanId,
@@ -124,7 +136,7 @@ public sealed class ScanOrchestrator
     }
 
     /// <summary>Versión de la lógica de análisis/puntuación. Incrementar al cambiar cómo se interpretan los hallazgos.</summary>
-    public const string LogicVersion = "2";
+    public const string LogicVersion = "3";
 
     /// <summary>Clave de caché: si cambia cualquier firma, regla, motor o la lógica, los veredictos en caché se invalidan.</summary>
     public string ContentVersion() =>
@@ -207,7 +219,11 @@ public sealed class ScanOrchestrator
                 var assessment = _scorer.Score(t, findings[t], null);
                 ReputationReport? rep = null;
                 if (req.UseReputation && NeedsReputation(t, assessment))
-                    (assessment, rep) = await EnrichAsync(t, findings[t], assessment, ct);
+                {
+                    (assessment, rep) = req.DeferReputation
+                        ? Defer(t, findings[t], assessment)
+                        : await EnrichAsync(t, findings[t], assessment, ct);
+                }
                 scored[t] = new ScanResult { Target = t, Assessment = assessment, Reputation = rep };
             }
 
@@ -275,6 +291,30 @@ public sealed class ScanOrchestrator
         return a.Verdict is Verdict.Suspicious or Verdict.Unknown;
     }
 
+    /// <summary>
+    /// Autoenriquecimiento sin bloquear: los ejecutables desconocidos se encolan y la cola se procesa
+    /// dentro de la cuota; si la respuesta cambia el veredicto, la protección vuelve a analizar el archivo.
+    /// </summary>
+    private (Assessment, ReputationReport?) Defer(ScanTarget t, List<Finding> findings, Assessment a)
+    {
+        ReputationReport? first = null;
+        foreach (var p in _reputation)
+        {
+            // Los informes ya recibidos (aunque caducados) se aplican sin red; los que faltan se encolan.
+            var cached = _db.Intel.GetReport(t.Hashes.Sha256, p.Name, includeExpired: true);
+            if (cached is not null)
+            {
+                first ??= cached;
+                findings.AddRange(p.Interpret(cached, _settings.Scoring));
+            }
+            else if (p.IsConfigured)
+            {
+                _db.Intel.EnqueueLookup(t.Hashes.Sha256, p.Name, null);
+            }
+        }
+        return first is null ? (a, null) : (_scorer.Score(t, findings, first), first);
+    }
+
     private async Task<(Assessment, ReputationReport?)> EnrichAsync(ScanTarget t, List<Finding> findings, Assessment current, CancellationToken ct)
     {
         ReputationReport? first = null;
@@ -332,7 +372,7 @@ public sealed class ScanOrchestrator
     /// <summary>Recorrido sin seguir puntos de reanálisis, omitiendo exclusiones y el directorio de datos.</summary>
     public IEnumerable<string> EnumerateFiles(IEnumerable<string> roots)
     {
-        var exclusions = _settings.Exclusions.Select(e => e.TrimEnd('\\')).Append(_paths.Root).ToList();
+        var exclusions = _settings.Exclusions.Select(e => e.TrimEnd('\\')).Concat(_paths.SelfRoots()).ToList();
         bool Excluded(string p) => exclusions.Any(e => p.StartsWith(e, StringComparison.OrdinalIgnoreCase) &&
             (p.Length == e.Length || p[e.Length] == '\\'));
         var options = new EnumerationOptions

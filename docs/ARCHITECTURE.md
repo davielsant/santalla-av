@@ -57,7 +57,10 @@
 | `Santalla.IntelManager` | *Threat Intelligence Manager*: adquisición, normalización, deduplicación, confianza, obsolescencia, historial, validación de reglas, generación y firma de paquetes. Se ejecuta en el servidor/laboratorio del editor, **no** en el cliente. | Core, Data, Intel, Engine |
 | `Santalla.Updater` | Cliente de actualización: verificación de firma ECDSA P-256, control de versión, aplicación transaccional, rollback. | Core, Data |
 | `Santalla.Host` | Raíz de composición del cliente (`SantallaRuntime`): construye y conecta los módulos; carga la base heurística y las reglas YARA propias. La reutilizarán GUI, CLI y servicio. | todos salvo IntelManager |
-| `Santalla.Cli` | Interfaz de línea de comandos (scan, quarantine, intel, update, vt). Usada también por pruebas. | Host, IntelManager |
+| `Santalla.Feeds` | Fuentes que descarga cada equipo (FreshClam, SaneSecurity/R-fx, VirusShare, LOLDrivers, abuse.ch, paquete firmado, cola de VirusTotal) y su planificador. | Core, Data, Engine, Intel, IntelManager, Updater |
+| `Santalla.Protection` | Fase 2/3: monitor de archivos, procesos (WMI), persistencia, manipulación, señuelos anti-ransomware, conexiones a C2, autoenriquecimiento, IPC por tubería. | Host |
+| `Santalla.Service` | Servicio Windows `SantallaAV` (LocalSystem) que aloja la protección y las actualizaciones. | Protection |
+| `Santalla.Cli` | Interfaz de línea de comandos (scan, quarantine, feeds, protect, service, intel, update, vt). Usada también por pruebas. | Host, IntelManager, Protection |
 | `Santalla.App` | GUI WPF (12 secciones + panel de inteligencia). | todos |
 | `Santalla.Service` | *(fase 2/4)* Servicio Windows que aloja el motor y el monitor en tiempo real. | todos |
 | `Santalla.Tests` | xUnit: unitarias e integración (sin Internet). | todos |
@@ -202,6 +205,23 @@ Santalla **no** las redistribuye ni las reempaqueta.
   hashes en formato hexadecimal, rutas sin `..` dentro de ZIP.
 * El cliente nunca ejecuta muestras. Análisis dinámico solo en VM de laboratorio.
 * Registro de operaciones críticas (cuarentena, restauración, borrado, actualización).
+
+## 9b. Protección en tiempo real (Fase 2)
+
+```
+ FileSystemWatcher (unidades fijas) ──► cola con espera de estabilidad ──► ScanOrchestrator (sesión RealTime)
+ WMI ProcessStartTrace / sondeo ──► línea de comandos + padre-hijo + imagen ──► alerta / terminar si imagen MALICIOSA
+ Instantáneas Run/Winlogon/Inicio/Tareas/Servicios ──► diferencias ──► analizar ejecutable
+ Registro de directivas Defender/UAC/Firewall + bases propias ──► alerta de manipulación (nunca modifica)
+ Señuelos ocultos + tasa de cambios ──► alerta crítica de ransomware (Restart Manager identifica el proceso)
+ GetExtendedTcpTable ──► IOC IP:puerto (Feodo/ThreatFox) ──► alerta de C2 + analizar el proceso
+ Cola VirusTotal/MalwareBazaar ──► EnrichmentService ──► hash verificado → firma local + reanálisis
+                  │
+           EventBus ──► incidentes (SQLite) · tubería SantallaAV.Protection ──► GUI / CLI
+```
+
+El servicio se ejecuta como LocalSystem; las claves de API se guardan con DPAPI de equipo y ACL
+(SYSTEM, Administradores y el usuario que las introdujo) para que el servicio pueda usarlas.
 
 ## 10. Limitaciones conocidas del enfoque de fase 1–2
 

@@ -28,7 +28,8 @@ public sealed class SignatureStore(SqliteDb db)
     }
 
     /// <summary>Inserta o actualiza firmas en una sola transacción. Devuelve (añadidas, actualizadas).</summary>
-    public (int Added, int Updated) Upsert(IEnumerable<Indicator> indicators, ValidationState state = ValidationState.Active)
+    /// <param name="severity">Gravedad de la amenaza (0..100) para las familias nuevas; null = 80.</param>
+    public (int Added, int Updated) Upsert(IEnumerable<Indicator> indicators, ValidationState state = ValidationState.Active, int? severity = null)
     {
         int added = 0, updated = 0;
         using var c = db.Open();
@@ -39,13 +40,13 @@ public sealed class SignatureStore(SqliteDb db)
         foreach (var ind in indicators)
         {
             if (ind.Type != IndicatorType.Sha256) continue;
-            var threatName = string.IsNullOrWhiteSpace(ind.Family) ? "Malware.Generic" : $"Malware.{ind.Family}";
+            var threatName = string.IsNullOrWhiteSpace(ind.Family) ? "Malware.Generic" : ind.Family.Contains('.') ? ind.Family : $"Malware.{ind.Family}";
             if (!threatIds.TryGetValue(threatName, out var tid))
             {
                 using (var ins = Cmd(c, """
-                    INSERT INTO Threats(Name, Family, Classification, Source, AddedAt, UpdatedAt)
-                    VALUES($n,$f,$c,$s,$now,$now) ON CONFLICT(Name) DO UPDATE SET UpdatedAt=$now
-                    """, ("$n", threatName), ("$f", ind.Family), ("$c", ind.Classification), ("$s", ind.Source), ("$now", now)))
+                    INSERT INTO Threats(Name, Family, Classification, Severity, Source, AddedAt, UpdatedAt)
+                    VALUES($n,$f,$c,$sev,$s,$now,$now) ON CONFLICT(Name) DO UPDATE SET UpdatedAt=$now, Severity=COALESCE($sevu, Severity)
+                    """, ("$n", threatName), ("$f", ind.Family), ("$c", ind.Classification), ("$sev", severity ?? 80), ("$sevu", severity), ("$s", ind.Source), ("$now", now)))
                 {
                     ins.Transaction = tx;
                     ins.ExecuteNonQuery();

@@ -31,12 +31,22 @@ public sealed class Commands(SantallaRuntime rt, CliArgs cli, CancellationToken 
           whitelist add <sha256|archivo> [--reason t] | remove <sha256> | list
           blacklist add <sha256|archivo> --threat <nombre> [--reason t]
 
+        Protección en tiempo real (Fase 2)
+          protect                              Ejecuta la protección en primer plano (Ctrl+C para salir)
+          service status                       Estado del servicio SantallaAV (si está instalado)
+          service events                       Últimos eventos del servicio
+          correlate                            Correlación de incidentes, familias, procesos y C2
+
+        Fuentes de firmas de este equipo (modelo por equipo, gratuitas)
+          feeds status                         Estado y próxima ejecución de cada fuente
+          feeds update [--force] [--only a,b]  ClamAV, ClamAV-NoOficial, VirusShare, LOLDrivers, abuse.ch…
+
         Inteligencia externa
           vt set-key | clear-key | enable | disable | status
           vt lookup <sha256|archivo>           Consulta por hash (no envía el archivo)
           vt submit <archivo> --confirm        Envío explícito, sujeto a la política
           vt pending [--max n]                 Procesa la cola de consultas pendientes
-          abusech set-key | ack-noncommercial  Auth-Key y declaración de uso (ver docs/LICENSES.md)
+          abusech set-key | clear-key          Auth-Key gratuita de abuse.ch de este equipo
           clamav update [--force] | start | status
 
         Threat Intelligence Manager (equipo editor/laboratorio)
@@ -44,6 +54,8 @@ public sealed class Commands(SantallaRuntime rt, CliArgs cli, CancellationToken 
           intel rules [--state Proposed|Validated|Approved|Rejected]
           intel approve <id…>|--all-validated --by <nombre> | reject <id…>
           intel keygen [--force] | package --out <dir> [--publish <canal>] | endpoints
+          intel propose-rule <carpeta-muestras> [--name familia]   Propone una regla YARA (estado Proposed)
+          intel ioc search <valor> | intel ioc fp <tipo> <valor>
 
         Actualizaciones (cliente)
           update trust <clave-publica.pem> | channel <carpeta|url>
@@ -65,7 +77,10 @@ public sealed class Commands(SantallaRuntime rt, CliArgs cli, CancellationToken 
         var d = rt.Dashboard();
         var vt = rt.VirusTotal.Status();
         Console.WriteLine($"Santalla AV 0.1  ·  datos: {rt.Paths.Root}");
-        Console.WriteLine("Protección en tiempo real: NO DISPONIBLE (fase 2). Esta versión analiza bajo demanda.");
+        var svc = await Protection.ProtectionIpc.SendAsync(new("status"), TimeSpan.FromSeconds(2), ct);
+        Console.WriteLine(svc?.Status is { Running: true } s
+            ? $"Protección en tiempo real: ACTIVA ({s.Host}, {s.WatchedRoots} raíces, {s.FilesScanned:N0} analizados, {s.Threats} amenazas)"
+            : "Protección en tiempo real: DESACTIVADA (servicio no instalado o detenido; 'santalla protect' para una sesión)");
         Console.WriteLine();
         Console.WriteLine("Motores:");
         foreach (var e in rt.Scanner.Engines)
@@ -73,7 +88,9 @@ public sealed class Commands(SantallaRuntime rt, CliArgs cli, CancellationToken 
         Console.WriteLine();
         Console.WriteLine("Inteligencia:");
         Console.WriteLine($"  Firmas de hash Santalla:   {d.HashSignatures:N0}  (paquete {d.SignaturePackageVersion})");
-        Console.WriteLine($"  Firmas ClamAV:             {d.ClamAvSignatures:N0}  ({d.ClamAvVersion ?? "sin bases"})");
+        Console.WriteLine($"  Firmas ClamAV:             {d.ClamAvSignatures:N0}  (no oficiales {d.ClamAvUnofficialSignatures:N0}; {d.ClamAvVersion ?? "sin bases"})");
+        Console.WriteLine($"  Hashes masivos:            {d.BulkHashes:N0}  (VirusShare)");
+        Console.WriteLine($"  TOTAL firmas locales:      {d.TotalSignatures:N0}");
         Console.WriteLine($"  Reglas YARA activas:       {d.ActiveYaraRules}  (unidades compiladas: {rt.Yara.LoadedRuleUnits}; propuestas: {d.ProposedYaraRules})");
         Console.WriteLine($"  Reglas heurísticas:        {d.BehaviorRules}");
         Console.WriteLine($"  IOC:                       {d.Indicators:N0}");
@@ -306,14 +323,12 @@ public sealed class Commands(SantallaRuntime rt, CliArgs cli, CancellationToken 
                 rt.Secrets.Set(SecretStore.AbuseChKey, key);
                 Console.WriteLine($"\nAuth-Key guardada cifrada: {SecretStore.Mask(key)}");
                 return 0;
-            case "ack-noncommercial":
-                rt.Settings.AbuseCh.NonCommercialUseAcknowledged = true;
-                rt.SaveSettings();
-                rt.Log.Audit("ABUSECH_ACK", "uso no comercial declarado para MalwareBazaar/ThreatFox/URLhaus");
-                Console.WriteLine("Declarado uso no comercial (o suscripción Spamhaus). MalwareBazaar/ThreatFox/URLhaus quedan habilitados si hay Auth-Key.");
+            case "clear-key":
+                rt.Secrets.Remove(SecretStore.AbuseChKey);
+                Console.WriteLine("Auth-Key eliminada.");
                 return 0;
             default:
-                Console.WriteLine($"abuse.ch: Auth-Key {SecretStore.Mask(rt.Secrets.Get(SecretStore.AbuseChKey))}, uso no comercial declarado: {rt.Settings.AbuseCh.NonCommercialUseAcknowledged}");
+                Console.WriteLine($"abuse.ch: Auth-Key {SecretStore.Mask(rt.Secrets.Get(SecretStore.AbuseChKey))} (MalwareBazaar, ThreatFox y URLhaus se activan con la clave)");
                 return 0;
         }
     }
@@ -354,6 +369,86 @@ public sealed class Commands(SantallaRuntime rt, CliArgs cli, CancellationToken 
                     Console.WriteLine($"  {d.Name,-14} versión {d.Version,-7} {d.Signatures,10:N0} firmas  ({d.BuildTime:u})");
                 return 0;
         }
+    }
+
+    // ---------------- Protección ----------------
+
+    public async Task<int> ProtectAsync()
+    {
+        await using var host = new Protection.ProtectionHost(rt, "consola");
+        host.Events.Published += e =>
+        {
+            Console.ForegroundColor = e.Severity switch
+            {
+                Protection.EventSeverity.Critical => ConsoleColor.Red,
+                Protection.EventSeverity.Threat => ConsoleColor.Red,
+                Protection.EventSeverity.Warning => ConsoleColor.Yellow,
+                _ => ConsoleColor.Gray,
+            };
+            Console.WriteLine($"{e.At.ToLocalTime():HH:mm:ss} [{e.Severity}] {e.Title}");
+            Console.ResetColor();
+            if (e.Path is not null) Console.WriteLine($"         {e.Path}");
+            if (e.Detail is not null) Console.WriteLine($"         {Core.Validation.Clip(e.Detail, 300)}");
+            if (e.Action is not null) Console.WriteLine($"         ⇒ {e.Action}");
+        };
+        await host.StartAsync(ct);
+        var s = host.Status();
+        Console.WriteLine($"Protección activa: {s.WatchedRoots} raíces vigiladas · procesos: {s.ProcessMonitorMode} · señuelos: {s.Canaries} · Ctrl+C para detener");
+        foreach (var w in s.Warnings) Console.WriteLine("  ! " + w);
+        try { await Protection.ProtectionIpc.ServeAsync(host, rt, ct); }
+        catch (OperationCanceledException) { }
+        var end = host.Status();
+        Console.WriteLine($"Detenida. Archivos analizados: {end.FilesScanned}, amenazas: {end.Threats}");
+        return 0;
+    }
+
+    public async Task<int> ServiceAsync()
+    {
+        var events = cli.At(1) == "events";
+        var r = await Protection.ProtectionIpc.SendAsync(new Protection.ProtectionIpc.Request(events ? "events" : "status"), TimeSpan.FromSeconds(5), ct);
+        if (r is null)
+        {
+            Console.WriteLine("El servicio SantallaAV no responde (no instalado o detenido). Use 'santalla protect' o el instalador.");
+            return 1;
+        }
+        if (events)
+        {
+            foreach (var e in r.Events ?? []) Console.WriteLine($"{e.At.ToLocalTime():g} [{e.Severity}] {e.Title} {e.Path} {e.Action}");
+            return 0;
+        }
+        var s = r.Status!;
+        Console.WriteLine($"Servicio: {(s.Running ? "protección activa" : "detenida")} desde {s.StartedAt?.ToLocalTime():g} · raíces {s.WatchedRoots} · procesos: {s.ProcessMonitorMode}");
+        Console.WriteLine($"Persistencia {s.PersistenceMonitor} · Manipulación {s.TamperMonitor} · Ransomware {s.RansomwareGuard} ({s.Canaries} señuelos) · Red {s.NetworkMonitor}");
+        Console.WriteLine($"Analizados {s.FilesScanned:N0} · amenazas {s.Threats} · cola {s.QueueLength}");
+        foreach (var w in s.Warnings) Console.WriteLine("  ! " + w);
+        return 0;
+    }
+
+    public int Correlate()
+    {
+        var report = CorrelationReport.Build(rt);
+        foreach (var line in report) Console.WriteLine(line);
+        return 0;
+    }
+
+    // ---------------- Fuentes ----------------
+
+    public async Task<int> FeedsAsync()
+    {
+        if (cli.At(1) == "update")
+        {
+            var only = cli.Opt("only")?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            var results = await rt.Feeds.RunDueAsync(cli.Has("force"), only, ct);
+            if (results.Count == 0) Console.WriteLine("Ninguna fuente vencida (use --force para forzar).");
+            foreach (var (name, r) in results) Console.WriteLine($"{(r.Ok ? "✔" : "✘")} {name,-18} {r.Message}");
+            return results.All(r => r.Result.Ok) ? 0 : 1;
+        }
+        foreach (var f in rt.Feeds.Status())
+            Console.WriteLine($"{(f.Enabled ? (f.LastOk == false ? "✘" : "✔") : "·")} {f.Name,-18} cada {f.Interval.TotalHours,4:0.##} h  última: {f.LastRun?.ToLocalTime().ToString("g") ?? "nunca",-17} {(f.Enabled ? "" : "(desactivada / sin clave)")} {Core.Validation.Clip(f.LastMessage, 140)}");
+        var d = rt.Dashboard();
+        Console.WriteLine();
+        Console.WriteLine($"Firmas disponibles localmente: {d.TotalSignatures:N0}  (ClamAV oficiales {d.ClamAvSignatures - d.ClamAvUnofficialSignatures:N0} · ClamAV no oficiales {d.ClamAvUnofficialSignatures:N0} · hashes masivos {d.BulkHashes:N0} · hashes Santalla {d.HashSignatures:N0} · YARA {d.ActiveYaraRules:N0})");
+        return 0;
     }
 
     // ---------------- YARA ----------------

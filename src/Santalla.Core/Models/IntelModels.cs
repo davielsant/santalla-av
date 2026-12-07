@@ -67,6 +67,11 @@ public sealed record IntelDashboard
 {
     public long HashSignatures { get; init; }
     public long ClamAvSignatures { get; init; }
+    public long ClamAvUnofficialSignatures { get; init; }
+    /// <summary>Hashes en conjuntos masivos (VirusShare…).</summary>
+    public long BulkHashes { get; init; }
+    /// <summary>Total de firmas utilizables localmente.</summary>
+    public long TotalSignatures => HashSignatures + ClamAvSignatures + BulkHashes + ActiveYaraRules;
     public string? ClamAvVersion { get; init; }
     public long KnownThreatFamilies { get; init; }
     public long Indicators { get; init; }

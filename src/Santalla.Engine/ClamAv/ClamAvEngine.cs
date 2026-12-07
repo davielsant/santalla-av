@@ -19,6 +19,8 @@ public sealed class ClamAvEngine : PerFileEngine
         _client = new ClamdClient(settings.Host, settings.Port, TimeSpan.FromSeconds(settings.TimeoutSeconds));
     }
 
+    private static readonly string WindowsDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows) + Path.DirectorySeparatorChar;
+
     public override string Name => "ClamAV";
     protected override int Parallelism => 4;
 
@@ -68,6 +70,12 @@ public sealed class ClamAvEngine : PerFileEngine
     protected override IReadOnlyList<Finding> Analyze(ScanTarget t, CancellationToken ct)
     {
         if (!_available) return [];
+        // ClamAV tarda ~0,4 s por PE grande (desempaquetado profundo). Los archivos de Windows firmados por el
+        // catálogo del sistema (protegidos por WRP) se omiten aquí; el resto de motores sí los analiza.
+        if (_settings.SkipWindowsCatalogSigned && t.ContainerPath is null &&
+            t.PhysicalPath.StartsWith(WindowsDir, StringComparison.OrdinalIgnoreCase) &&
+            Heuristics.DigitalSignatureEngine.Verify(t.PhysicalPath) is (0, "catalog"))
+            return [];
         if (t.Hashes.Size > _settings.MaxStreamBytes)
             return [Incomplete(Name, $"tamaño {t.Hashes.Size} supera el límite de streaming de clamd")];
 

@@ -9,6 +9,7 @@ using Santalla.Engine.Heuristics;
 using Santalla.Engine.Scoring;
 using Santalla.Engine.Signatures;
 using Santalla.Engine.Yara;
+using Santalla.Feeds;
 using Santalla.Intel.AbuseCh;
 using Santalla.Intel.Http;
 using Santalla.Intel.Secrets;
@@ -40,6 +41,8 @@ public sealed class SantallaRuntime : IDisposable
     public ScanOrchestrator Scanner { get; }
     public UpdateClient Updater { get; }
     public YaraCli? YaraCli { get; }
+    public HashSetRegistry HashSets { get; }
+    public FeedScheduler Feeds { get; }
 
     public SantallaRuntime(SantallaPaths? paths = null)
     {
@@ -62,10 +65,12 @@ public sealed class SantallaRuntime : IDisposable
         MalwareBazaar = new MalwareBazaarProvider(Http, Secrets, Settings.AbuseCh, Db.Intel, Log);
         Quarantine = new QuarantineVault(Paths, Db.Operational, Log);
         Scorer = new RiskScorer(Settings.Scoring);
+        HashSets = new HashSetRegistry(Paths.HashSets);
 
         IReadOnlyList<IDetectionEngine> engines =
         [
             new HashSignatureEngine(Db.Signatures, Db.Operational),
+            new HashSetEngine(HashSets),
             Yara,
             ClamAv,
             new PeHeuristicEngine(Db.Behavior),
@@ -78,6 +83,25 @@ public sealed class SantallaRuntime : IDisposable
             // Tras una actualización, el conjunto local debe compilar y el del paquete cargar; si no, rollback.
             PostApplyCheck = Yara.VerifyAsync,
         };
+
+        // Fuentes que este equipo descarga y mantiene por sí mismo (modelo por equipo, sin servidor propio).
+        IReadOnlyList<Core.Abstractions.IIntelSource> abuseCh =
+        [
+            new MalwareBazaarSource(Http, Secrets, Settings.AbuseCh),
+            new ThreatFoxSource(Http, Secrets, Settings.AbuseCh),
+            new UrlhausSource(Http, Secrets, Settings.AbuseCh),
+            new FeodoSource(Http, Secrets, Settings.AbuseCh),
+        ];
+        Feeds = new FeedScheduler(
+        [
+            new FreshClamFeed(ClamAvManager, ClamAv.Client, Settings.ClamAv),
+            new ClamAvUnofficialFeed(ClamAvManager, ClamAv.Client, Settings.Feeds, Settings.ClamAv, Paths, Http, Log),
+            new LolDriversFeed(Settings.Feeds, Db.Signatures, Http),
+            new AbuseChFeed(abuseCh, Db, Settings.Feeds, Log),
+            new VirusShareFeed(Settings.Feeds, Paths, HashSets, Http, Log),
+            new PackageChannelFeed(Updater, Settings.Updates),
+            new VirusTotalQueueFeed(VirusTotal),
+        ], Db.Operational, Log);
     }
 
     public void SaveSettings() => Settings.Save(Paths.SettingsFile);
@@ -125,11 +149,14 @@ public sealed class SantallaRuntime : IDisposable
     public IntelDashboard Dashboard()
     {
         var clamDbs = ClamAvManager.ReadDatabases();
+        var unofficial = ClamAvManager.UnofficialDatabases();
         var updates = Db.Operational.UpdateHistory(1);
         return new IntelDashboard
         {
             HashSignatures = Db.Signatures.CountActive(),
-            ClamAvSignatures = clamDbs.Sum(d => (long)d.Signatures),
+            BulkHashes = HashSets.TotalHashes,
+            ClamAvSignatures = clamDbs.Sum(d => (long)d.Signatures) + unofficial.Sum(d => d.Signatures),
+            ClamAvUnofficialSignatures = unofficial.Sum(d => d.Signatures),
             ClamAvVersion = clamDbs.Count == 0 ? null : string.Join(", ", clamDbs.Select(d => $"{d.Name}:{d.Version}")),
             KnownThreatFamilies = Db.Signatures.CountFamilies(),
             Indicators = Db.Intel.CountIndicators(),
@@ -145,5 +172,9 @@ public sealed class SantallaRuntime : IDisposable
         };
     }
 
-    public void Dispose() => Http.Dispose();
+    public void Dispose()
+    {
+        HashSets.Dispose();
+        Http.Dispose();
+    }
 }

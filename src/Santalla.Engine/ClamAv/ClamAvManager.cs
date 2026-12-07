@@ -22,7 +22,40 @@ public sealed class ClamAvManager(ClamAvSettings settings, SantallaPaths paths, 
 
     public string? ClamdExe => ToolLocator.Find(settings.BinDirectory, "clamav", "clamd.exe");
     public string? FreshclamExe => ToolLocator.Find(settings.BinDirectory, "clamav", "freshclam.exe");
+    public string? ClamscanExe => ToolLocator.Find(settings.BinDirectory, "clamav", "clamscan.exe");
     public bool IsInstalled => ClamdExe is not null && FreshclamExe is not null;
+
+    public static readonly string[] UnofficialExtensions = [".ndb", ".hdb", ".hsb", ".ldb", ".cdb", ".ftm", ".ign2", ".fp", ".sfp", ".mdb", ".msb"];
+
+    /// <summary>
+    /// Comprueba que una base de firmas carga en ClamAV antes de instalarla (una base corrupta impediría
+    /// arrancar clamd). Devuelve null si es válida.
+    /// </summary>
+    public async Task<string?> ValidateDatabaseAsync(string databaseFile, CancellationToken ct)
+    {
+        if (ClamscanExe is null) return "clamscan.exe no encontrado";
+        var probeDir = Path.Combine(paths.Temp, "clamprobe");
+        Directory.CreateDirectory(probeDir);
+        var probe = Path.Combine(probeDir, "empty.txt");
+        if (!File.Exists(probe)) await File.WriteAllTextAsync(probe, "santalla", ct);
+        var r = await ToolLocator.RunAsync(ClamscanExe, [$"--database={databaseFile}", "--no-summary", "--stdout", probe], TimeSpan.FromMinutes(5), ct);
+        // 0 = limpio, 1 = detectado; 2 = error (base inválida).
+        return r.ExitCode is 0 or 1 ? null : Core.Validation.Clip((r.StdOut + r.StdErr).Trim(), 500);
+    }
+
+    /// <summary>Bases no oficiales instaladas (nombre, número de firmas = líneas no vacías ni comentarios).</summary>
+    public IReadOnlyList<(string Name, long Signatures)> UnofficialDatabases()
+    {
+        var list = new List<(string, long)>();
+        if (!Directory.Exists(DatabaseDirectory)) return list;
+        foreach (var f in Directory.EnumerateFiles(DatabaseDirectory).Where(f => UnofficialExtensions.Contains(Path.GetExtension(f).ToLowerInvariant())))
+        {
+            long n = 0;
+            foreach (var line in File.ReadLines(f)) if (line.Length > 0 && line[0] != '#') n++;
+            list.Add((Path.GetFileName(f), n));
+        }
+        return list;
+    }
 
     public void WriteConfigs()
     {
@@ -69,6 +102,25 @@ public sealed class ClamAvManager(ClamAvSettings settings, SantallaPaths paths, 
     {
         if (await client.PingAsync(ct)) return true;
         if (ClamdExe is null) return false;
+        // Un clamd que aún está cargando firmas no responde al ping durante 20-60 s: se espera a ese proceso
+        // en lugar de lanzar otro (varios clamd compiten por el puerto, la RAM y la CPU).
+        var loading = Process.GetProcessesByName("clamd");
+        if (loading.Length > 0)
+        {
+            foreach (var existing in loading) existing.Dispose();
+            for (var i = 0; i < 120; i++)
+            {
+                await Task.Delay(1000, ct);
+                if (await client.PingAsync(ct)) return true;
+                if (Process.GetProcessesByName("clamd").Length == 0) break;
+            }
+            if (await client.PingAsync(ct)) return true;
+            if (Process.GetProcessesByName("clamd").Length > 0)
+            {
+                log.Error("Hay un clamd en ejecución que no responde; no se inicia otro");
+                return false;
+            }
+        }
         if (ReadDatabases().Count == 0)
         {
             log.Warn("clamd no arrancado: no hay bases de firmas (ejecute 'santalla clamav update').");

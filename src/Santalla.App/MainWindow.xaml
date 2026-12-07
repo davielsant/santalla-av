@@ -126,20 +126,43 @@
 
                 <!-- 5. Tiempo real -->
                 <TabItem Tag="realtime">
-                    <StackPanel MaxWidth="820" HorizontalAlignment="Left">
-                        <TextBlock Text="Protección en tiempo real" Style="{StaticResource PageTitle}"/>
-                        <Border Style="{StaticResource CardBorder}" Background="#FFF8E6" BorderBrush="{StaticResource Warn}">
-                            <TextBlock TextWrapping="Wrap" FontSize="14">
-                                <Run FontWeight="SemiBold" Text="No disponible en esta versión (Fase 1)."/>
-                                <LineBreak/><LineBreak/>
-                                <Run Text="Santalla AV 0.1 analiza bajo demanda. La Fase 2 añadirá un monitor en espacio de usuario (archivos nuevos y modificados, descargas, carpetas de inicio, procesos y PowerShell sospechoso)."/>
-                                <LineBreak/><LineBreak/>
-                                <Run Text="Importante: un monitor de usuario reacciona después del evento y no equivale a la interceptación de un controlador minifiltro de kernel; esa protección completa se evaluará en la Fase 4 con un controlador firmado."/>
-                                <LineBreak/><LineBreak/>
-                                <Run Text="Mientras tanto, mantenga activo Microsoft Defender: Santalla AV no lo desactiva ni interfiere con él."/>
-                            </TextBlock>
-                        </Border>
-                    </StackPanel>
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Top">
+                            <TextBlock Text="Protección en tiempo real" Style="{StaticResource PageTitle}"/>
+                            <TextBlock Style="{StaticResource PageHint}" Text="Monitor en espacio de usuario: archivos nuevos/modificados, procesos, inicio automático, manipulación de la seguridad, señuelos anti-ransomware y conexiones a servidores de control conocidos. Reacciona tras el evento: no equivale a un minifiltro de kernel (Fase 4). Microsoft Defender sigue activo."/>
+                            <Border x:Name="RtHero" CornerRadius="10" Padding="18" Margin="0,0,0,12" Background="{StaticResource Warn}">
+                                <StackPanel>
+                                    <TextBlock x:Name="RtTitle" Text="Comprobando…" Foreground="White" FontSize="20" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="RtDetail" Foreground="White" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Border>
+                            <WrapPanel>
+                                <Button x:Name="RtStart" Content="Activar en esta sesión" Click="OnRtStart"/>
+                                <Button x:Name="RtStop" Content="Detener (sesión)" Style="{StaticResource Danger}" Click="OnRtStop" IsEnabled="False"/>
+                                <Button Content="Actualizar fuentes de firmas ahora" Style="{StaticResource Secondary}" Click="OnFeedsNow"/>
+                            </WrapPanel>
+                            <TextBlock Text="Fuentes de firmas de este equipo" Style="{StaticResource CardTitle}"/>
+                            <DataGrid x:Name="FeedGrid" Height="170" Margin="0,0,0,10">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Fuente" Binding="{Binding Name}" Width="150"/>
+                                    <DataGridTextColumn Header="Activa" Binding="{Binding Enabled}" Width="60"/>
+                                    <DataGridTextColumn Header="Última" Binding="{Binding LastRun}" Width="160"/>
+                                    <DataGridTextColumn Header="OK" Binding="{Binding LastOk}" Width="50"/>
+                                    <DataGridTextColumn Header="Resultado" Binding="{Binding LastMessage}" Width="*"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <TextBlock Text="Eventos" Style="{StaticResource CardTitle}"/>
+                        </StackPanel>
+                        <DataGrid x:Name="RtEvents">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Hora" Binding="{Binding Local, StringFormat=T}" Width="80"/>
+                                <DataGridTextColumn Header="Nivel" Binding="{Binding Severity}" Width="70"/>
+                                <DataGridTextColumn Header="Evento" Binding="{Binding Title}" Width="320"/>
+                                <DataGridTextColumn Header="Acción" Binding="{Binding Action}" Width="150"/>
+                                <DataGridTextColumn Header="Ruta / detalle" Binding="{Binding Info}" Width="*"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </DockPanel>
                 </TabItem>
 
                 <!-- 6. Historial -->

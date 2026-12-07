@@ -19,11 +19,14 @@ popular_threat_name}, reputation, tags, signature_info`.
 
 ## Limitaciones
 
-1. **Licencia de la API pública**: gratuita solo para uso personal/no comercial; prohíbe su
-   uso en productos y servicios comerciales. Un Santalla AV vendido requiere la *Premium
-   / Private API* (de pago) o que cada usuario final aporte su propia clave bajo su propia
-   responsabilidad. Por la regla de coste cero, el MVP **no incluye clave**: el conector
-   está deshabilitado hasta configurarla.
+1. **Modelo por equipo (decisión del proyecto, 2026-12-07)**: cada equipo con Santalla instalado
+   consulta VirusTotal con **su propia clave gratuita**, igual que hoy lo hace cualquier usuario
+   de forma individual; no hay clave ni servidor compartido del editor. El conector se activa
+   solo al introducir la clave en ese equipo (GUI → Configuración o `santalla vt set-key`) y
+   respeta la cuota pública de esa clave. Nota de riesgo, para la decisión comercial: los
+   términos de la API pública dicen que no debe usarse en productos/servicios comerciales;
+   la responsabilidad de cada clave recae en su titular. Mismo modelo para abuse.ch
+   (MalwareBazaar, ThreatFox, URLhaus) con la Auth-Key gratuita de cada equipo.
 2. **Cuotas de la API pública**: 4 peticiones/minuto, 500/día, 15.5 K/mes (valores por
    defecto configurables; la API devuelve 429 `QuotaExceededError`).
 3. Un hash desconocido para VT no dice nada sobre su benignidad.

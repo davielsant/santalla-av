@@ -1,3 +1,4 @@
+using Santalla.Core.Config;
 using System.IO.Compression;
 using Santalla.Core.Models;
 using Santalla.IntelManager.Packaging;
@@ -87,6 +88,34 @@ public class UpdateTests : IDisposable
         await client.Scanner.ScanAsync(new Engine.ScanRequest { Kind = ScanKind.Custom, Paths = [sample], UseReputation = false, OnResult = results.Add }, null, CancellationToken.None);
         Assert.Equal(Verdict.Malicious, results[0].Assessment.Verdict);
         Assert.Equal("TP.Test", results[0].Assessment.ThreatName);
+    }
+
+    [Fact]
+    public async Task Signed_policy_is_merged_into_client_settings_and_rolled_back()
+    {
+        var keys = new SigningKeys(Path.Combine(_manager.Root, "keys"));
+        var pub = keys.Generate();
+        using var mgr = _manager.Runtime();
+        var policyFile = Path.Combine(_manager.Root, "policy.json");
+        File.WriteAllText(policyFile, """{ "realTime": { "onMalicious": "Log" }, "exclusions": ["D:\\Datos\\Compilaciones"] }""");
+        var pkg = new PackageBuilder(mgr.Db, keys, Core.NullLog.Instance) { PolicyFile = policyFile }.Build(Path.Combine(_manager.Root, "out"));
+
+        using (var client = _client.Runtime())
+        {
+            client.Settings.Updates.PublicKeyPem = pub;
+            client.SaveSettings();
+            Assert.True((await client.Updater.ApplyPackageAsync(pkg.FullPath, false, CancellationToken.None)).Success);
+        }
+        var s = SantallaSettings.Load(_client.Paths.SettingsFile);
+        Assert.Equal(ThreatAction.Log, s.RealTime.OnMalicious);
+        Assert.Contains(@"D:\Datos\Compilaciones", s.Exclusions);
+        Assert.True(s.RealTime.ProcessMonitor == false); // lo no incluido en la política se conserva
+
+        using (var client = _client.Runtime()) Assert.True(client.Updater.Rollback().Success);
+        Assert.Equal(ThreatAction.Quarantine, SantallaSettings.Load(_client.Paths.SettingsFile).RealTime.OnMalicious);
+
+        File.WriteAllText(policyFile, """{ "virusTotal": { "apiKey": "x" } }""");
+        Assert.Throws<InvalidOperationException>(() => new PackageBuilder(mgr.Db, keys, Core.NullLog.Instance) { PolicyFile = policyFile }.Build(Path.Combine(_manager.Root, "out2")));
     }
 
     [Fact]

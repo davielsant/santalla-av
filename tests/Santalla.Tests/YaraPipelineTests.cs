@@ -46,6 +46,31 @@ public class YaraPipelineTests : IDisposable
     }
 
     [Fact]
+    public async Task Rule_generator_proposes_validatable_rule_from_samples()
+    {
+        using var rt = _env.Runtime();
+        var notepad = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "notepad.exe");
+        var benign = _env.File("benign/notepad.exe", File.ReadAllBytes(notepad));
+        // Tres "muestras" simuladas de una familia: cadenas propias comunes + ruido distinto + cadenas de Windows.
+        var common = new[] { "QxFamilyBeaconConfig_v2", "zq-panel.example.invalid/gate.php", "Global\\QxMutex_7781" };
+        var samples = Enumerable.Range(0, 3).Select(i => _env.File($"fam/s{i}.bin",
+            System.Text.Encoding.ASCII.GetBytes($"MZ\0{string.Join('\0', common)}\0KERNEL32.dll\0{Guid.NewGuid()}{Guid.NewGuid()}"))).ToList();
+
+        var rule = IntelManager.Pipeline.RuleGenerator.Propose("QxFamily", samples, [benign]);
+        Assert.NotNull(rule);
+        Assert.All(common, c => Assert.Contains(c, rule!.Strings));
+        Assert.DoesNotContain("KERNEL32.dll", rule!.Strings); // presente en el corpus benigno
+        Assert.DoesNotContain("QxFamilyBeaconConfig", rule.Text); // texto escapado, sin literales en claro
+
+        var id = IntelManager.Pipeline.RuleGenerator.Save(rt.Db.Yara, rule);
+        Assert.Equal(ValidationState.Proposed, rt.Db.Yara.List().Single(r => r.Id == id).State);
+        var v = await new YaraValidator(rt.YaraCli!, rt.Db.Yara, rt.Paths.Temp, Core.NullLog.Instance).ValidateProposedAsync([benign], samples, CancellationToken.None);
+        var info = rt.Db.Yara.List().Single(r => r.Id == id);
+        Assert.Equal(ValidationState.Validated, info.State);
+        Assert.Equal(3, info.LabHits);
+    }
+
+    [Fact]
     public async Task Active_set_survives_a_broken_rule()
     {
         using var rt = _env.Runtime();

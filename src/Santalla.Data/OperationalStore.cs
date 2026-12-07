@@ -55,6 +55,48 @@ public sealed class OperationalStore(SqliteDb db)
         cmd.ExecuteNonQuery();
     }
 
+    /// <summary>Acumula contadores en una sesión abierta (protección en tiempo real).</summary>
+    public void AddToSession(long id, int files, int detections, int errors)
+    {
+        using var c = db.Open();
+        using var cmd = Cmd(c, "UPDATE ScanHistory SET FilesScanned=FilesScanned+$f, Detections=Detections+$d, Errors=Errors+$e, Finished=$now WHERE Id=$id",
+            ("$f", files), ("$d", detections), ("$e", errors), ("$now", Now()), ("$id", id));
+        cmd.ExecuteNonQuery();
+    }
+
+    public void AddProcessEvent(int pid, int parentPid, string? image, string? commandLine, string? sha256, Verdict? verdict, string? details)
+    {
+        using var c = db.Open();
+        using var cmd = Cmd(c, """
+            INSERT INTO ProcessEvents(At, Pid, ParentPid, Image, CommandLine, Sha256, Verdict, Details)
+            VALUES($now,$p,$pp,$i,$cl,$h,$v,$d)
+            """, ("$now", Now()), ("$p", pid), ("$pp", parentPid), ("$i", image), ("$cl", Core.Validation.Clip(commandLine, 4000)),
+            ("$h", sha256), ("$v", (int?)verdict), ("$d", Core.Validation.Clip(details, 2000)));
+        cmd.ExecuteNonQuery();
+        using var prune = Cmd(c, "DELETE FROM ProcessEvents WHERE Id < (SELECT MAX(Id) - 50000 FROM ProcessEvents)");
+        prune.ExecuteNonQuery();
+    }
+
+    public IReadOnlyList<(DateTimeOffset At, int Pid, int ParentPid, string? Image, string? CommandLine, Verdict? Verdict, string? Details)> ProcessEvents(int max = 200)
+    {
+        var list = new List<(DateTimeOffset, int, int, string?, string?, Verdict?, string?)>();
+        using var c = db.Open();
+        using var cmd = Cmd(c, "SELECT * FROM ProcessEvents ORDER BY Id DESC LIMIT $m", ("$m", max));
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            list.Add((r.Date("At") ?? default, (int)r.Long("Pid"), (int)r.Long("ParentPid"), r.Str("Image"), r.Str("CommandLine"),
+                r.IsDBNull(r.GetOrdinal("Verdict")) ? null : (Verdict)r.Long("Verdict"), r.Str("Details")));
+        return list;
+    }
+
+    /// <summary>Última ruta conocida de un hash (para volver a analizar tras el enriquecimiento).</summary>
+    public string? LastPathOf(string sha256)
+    {
+        using var c = db.Open();
+        using var cmd = Cmd(c, "SELECT LastPath FROM Files WHERE Sha256=$h", ("$h", sha256));
+        return cmd.ExecuteScalar() as string;
+    }
+
     public IReadOnlyList<ScanHistoryRow> ScanHistory(int max = 50)
     {
         var list = new List<ScanHistoryRow>();

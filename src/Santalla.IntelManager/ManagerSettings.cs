@@ -18,6 +18,8 @@ public sealed class ManagerSettings
     public int DomainMaxAgeDays { get; set; } = 60;
     /// <summary>Canal de publicación (carpeta local o UNC) donde se escriben paquetes y latest.json.</summary>
     public string? PublishChannel { get; set; }
+    /// <summary>Paquete de YARA-Forge: "core" (pocas, muy precisas), "extended" o "full" (máxima cobertura; la validación filtra FP).</summary>
+    public string YaraForgePackage { get; set; } = "full";
 
     public static ManagerSettings Load(string path)
     {

@@ -10,3 +10,5 @@ rules/yara/external/
 *.db-shm
 keys/private*
 .lab/
+dist/
+.claude/

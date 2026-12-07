@@ -19,6 +19,12 @@ public sealed class TestEnv : IDisposable
         Paths.EnsureCreated();
         var s = new SantallaSettings();
         s.ClamAv.Enabled = false;
+        // Las pruebas nunca descargan fuentes ni tocan carpetas/registro reales del usuario.
+        (s.Feeds.VirusShareEnabled, s.Feeds.LolDriversEnabled, s.Feeds.ClamAvUnofficialEnabled) = (false, false, false);
+        (s.AbuseCh.FeodoEnabled, s.AbuseCh.YaraifyEnabled) = (false, false);
+        (s.RealTime.WatchAllFixedDrives, s.RealTime.WatchDefaultUserFolders) = (false, false);
+        (s.RealTime.ProcessMonitor, s.RealTime.PersistenceMonitor, s.RealTime.TamperMonitor, s.RealTime.RansomwareCanaries, s.RealTime.NetworkMonitor)
+            = (false, false, false, false, false);
         configure?.Invoke(s);
         s.Save(Paths.SettingsFile);
     }

@@ -109,7 +109,7 @@ public sealed class ScriptHeuristicEngine(BehaviorStore store) : PerFileEngine
     }
 
     /// <summary>Elimina ofuscaciones triviales: acentos graves de PowerShell, '+' entre literales, ^ de cmd.</summary>
-    internal static string Normalize(string s) =>
+    public static string Normalize(string s) =>
         s.Replace("`", "").Replace("^", "")
          .Replace("'+'", "").Replace("\"+\"", "").Replace("' + '", "").Replace("\" + \"", "");
 }

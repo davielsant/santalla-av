@@ -45,7 +45,10 @@ public sealed class RiskScorer(ScoringPolicy policy) : IRiskScorer
         }
 
         var combined = 100 * (1 - contributions.Aggregate(1.0, (acc, c) => acc * (1 - Math.Clamp(c, 0, 100) / 100.0)));
-        var strongest = others.Count == 0 ? 0 : others.Max(f => f.Weight * f.Confidence);
+        // Las listas masivas de hashes (VirusShare…) no impiden que una firma digital válida rebaje el veredicto:
+        // un binario firmado por Microsoft/catálogo con coincidencia solo en esas listas queda como sospechoso.
+        var gating = others.Where(f => !f.RuleId.StartsWith("hashset:", StringComparison.Ordinal)).ToList();
+        var strongest = gating.Count == 0 ? 0 : gating.Max(f => f.Weight * f.Confidence);
         foreach (var f in others.OrderByDescending(f => f.Weight * f.Confidence))
             explanation.Add($"{f.Engine}: {f.ThreatName ?? f.RuleId} ({f.Weight * f.Confidence:F0})");
 

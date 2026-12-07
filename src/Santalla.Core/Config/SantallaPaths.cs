@@ -13,6 +13,8 @@ public sealed class SantallaPaths
     public string Secrets => Path.Combine(Root, "secrets");
     public string Logs => Path.Combine(Root, "logs");
     public string Temp => Path.Combine(Root, "tmp");
+    public string HashSets => Path.Combine(Root, "hashsets");
+    public string Feeds => Path.Combine(Root, "feeds");
     public string SettingsFile => Path.Combine(Root, "settings.json");
 
     public string SignaturesDb => Path.Combine(Db, "signatures.db");
@@ -40,9 +42,21 @@ public sealed class SantallaPaths
         return new SantallaPaths(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SantallaAV"));
     }
 
+    /// <summary>
+    /// Directorios propios de Santalla en este equipo (datos y programa). Nunca se analizan: contienen reglas
+    /// compiladas y bases de firmas que, por definición, incluyen fragmentos de malware.
+    /// </summary>
+    public IReadOnlyList<string> SelfRoots() =>
+    [
+        Root,
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SantallaAV"),
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SantallaAV"),
+        AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar),
+    ];
+
     public void EnsureCreated()
     {
-        foreach (var d in new[] { Root, Db, Rules, ActiveRules, Updates, Backups, Quarantine, Secrets, Logs, Temp })
+        foreach (var d in new[] { Root, Db, Rules, ActiveRules, Updates, Backups, Quarantine, Secrets, Logs, Temp, HashSets, Feeds })
             Directory.CreateDirectory(d);
     }
 

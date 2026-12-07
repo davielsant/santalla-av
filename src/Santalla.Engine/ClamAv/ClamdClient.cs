@@ -26,6 +26,9 @@ public sealed class ClamdClient(string host, int port, TimeSpan timeout)
         }
     }
 
+    /// <summary>Recarga las bases tras añadir o actualizar firmas ("RELOADING").</summary>
+    public Task<string> ReloadAsync(CancellationToken ct = default) => CommandAsync("zRELOAD", ct);
+
     /// <summary>Ej.: "ClamAV 1.5.5/28204/Mon Dec  7 09:21:00 2026".</summary>
     public Task<string> VersionAsync(CancellationToken ct = default) => CommandAsync("zVERSION", ct);
 

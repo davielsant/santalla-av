@@ -20,8 +20,8 @@ public abstract class AbuseChSource(HttpClient http, SecretStore secrets, AbuseC
     protected string? AuthKey => secrets.Get(SecretStore.AbuseChKey);
     public abstract string Name { get; }
 
-    /// <summary>Fuentes con restricción comercial: requieren Auth-Key y confirmación de uso permitido.</summary>
-    protected bool RestrictedConfigured => AuthKey is not null && settings.NonCommercialUseAcknowledged;
+    /// <summary>Modelo por equipo: cada instalación usa su propia Auth-Key gratuita.</summary>
+    protected bool HasKey => AuthKey is not null;
     public abstract bool IsConfigured { get; }
     public abstract Task<IntelBatch> FetchAsync(CancellationToken ct);
 
@@ -122,10 +122,10 @@ public sealed partial class YaraifySource(HttpClient http, SecretStore secrets, 
         using var resp = await HttpHelper.SendWithRetryAsync(Http, () => new HttpRequestMessage(HttpMethod.Get, Url), ct);
         if (!resp.IsSuccessStatusCode) throw new ApiException($"YARAify: HTTP {(int)resp.StatusCode}", resp.StatusCode);
         var bytes = await HttpHelper.ReadLimitedBytesAsync(resp, ct, 64 * 1024 * 1024);
-        return ParseZip(bytes, Settings.AcceptedRuleLicenses);
+        return ParseZip(bytes, Settings.AcceptedRuleLicenses, Settings.AcceptNonCommercialRuleLicenses);
     }
 
-    public static IntelBatch ParseZip(byte[] zipBytes, IReadOnlyCollection<string> acceptedLicenses)
+    public static IntelBatch ParseZip(byte[] zipBytes, IReadOnlyCollection<string> acceptedLicenses, bool acceptNonCommercial = false)
     {
         var rules = new List<YaraRuleSource>();
         var warnings = new Dictionary<string, int>();
@@ -144,7 +144,7 @@ public sealed partial class YaraifySource(HttpClient http, SecretStore secrets, 
                 Count(warnings, $"TLP no compartible: {tlp}");
                 continue;
             }
-            if (!acceptedLicenses.Any(l => license.Equals(l, StringComparison.OrdinalIgnoreCase)))
+            if (!LicensePolicy.IsAccepted(license, acceptedLicenses, acceptNonCommercial))
             {
                 rejected++;
                 Count(warnings, $"licencia no aceptada: {license}");
@@ -180,11 +180,11 @@ public sealed partial class YaraifySource(HttpClient http, SecretStore secrets, 
     private static partial Regex MetaRegex();
 }
 
-/// <summary>MalwareBazaar: hashes de malware de las últimas 48 h (requiere Auth-Key; uso comercial de pago).</summary>
+/// <summary>MalwareBazaar: hashes de malware de las últimas 48 h (Auth-Key gratuita del propio equipo).</summary>
 public sealed class MalwareBazaarSource(HttpClient http, SecretStore secrets, AbuseChSettings settings) : AbuseChSource(http, secrets, settings)
 {
     public override string Name => "MalwareBazaar";
-    public override bool IsConfigured => RestrictedConfigured;
+    public override bool IsConfigured => HasKey && Settings.MalwareBazaarEnabled;
 
     public override async Task<IntelBatch> FetchAsync(CancellationToken ct)
     {
@@ -231,7 +231,7 @@ public sealed class MalwareBazaarSource(HttpClient http, SecretStore secrets, Ab
 public sealed class ThreatFoxSource(HttpClient http, SecretStore secrets, AbuseChSettings settings) : AbuseChSource(http, secrets, settings)
 {
     public override string Name => "ThreatFox";
-    public override bool IsConfigured => RestrictedConfigured;
+    public override bool IsConfigured => HasKey && Settings.ThreatFoxEnabled;
 
     public override async Task<IntelBatch> FetchAsync(CancellationToken ct)
     {
@@ -298,11 +298,11 @@ public sealed class ThreatFoxSource(HttpClient http, SecretStore secrets, AbuseC
     }
 }
 
-/// <summary>URLhaus: URL de distribución de malware (requiere Auth-Key; uso comercial de pago).</summary>
+/// <summary>URLhaus: URL de distribución de malware (Auth-Key gratuita del propio equipo).</summary>
 public sealed class UrlhausSource(HttpClient http, SecretStore secrets, AbuseChSettings settings) : AbuseChSource(http, secrets, settings)
 {
     public override string Name => "URLhaus";
-    public override bool IsConfigured => RestrictedConfigured;
+    public override bool IsConfigured => HasKey && Settings.UrlhausEnabled;
 
     public override async Task<IntelBatch> FetchAsync(CancellationToken ct)
     {

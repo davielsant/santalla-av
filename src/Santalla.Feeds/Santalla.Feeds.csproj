@@ -1,0 +1,10 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\Santalla.Core\Santalla.Core.csproj" />
+    <ProjectReference Include="..\Santalla.Data\Santalla.Data.csproj" />
+    <ProjectReference Include="..\Santalla.Engine\Santalla.Engine.csproj" />
+    <ProjectReference Include="..\Santalla.Intel\Santalla.Intel.csproj" />
+    <ProjectReference Include="..\Santalla.IntelManager\Santalla.IntelManager.csproj" />
+    <ProjectReference Include="..\Santalla.Updater\Santalla.Updater.csproj" />
+  </ItemGroup>
+</Project>

@@ -32,6 +32,15 @@ public sealed record ScanRow(ScanResult Result)
     };
 }
 
+public sealed record EventRow(Protection.ProtectionEvent E)
+{
+    public DateTimeOffset Local => E.At.ToLocalTime();
+    public Protection.EventSeverity Severity => E.Severity;
+    public string Title => E.Title;
+    public string? Action => E.Action;
+    public string? Info => E.Path ?? E.Detail;
+}
+
 public sealed record IncidentView(DateTimeOffset At, string VerdictText, int Score, string? ThreatName, string ActionStatus, string Path);
 
 public partial class MainWindow : Window
@@ -45,6 +54,12 @@ public partial class MainWindow : Window
     private TimeSpan _lastCpu;
     private DateTime _lastCpuAt;
     private System.Windows.Forms.NotifyIcon? _tray;
+    private Protection.ProtectionHost? _sessionHost;
+    private readonly ObservableCollection<EventRow> _rtEvents = [];
+    private readonly DispatcherTimer _rtTimer = new() { Interval = TimeSpan.FromSeconds(3) };
+    private long _lastEventId;
+    private bool _serviceSeen;
+    private string _rtSummary = "Comprobando…";
 
     private SantallaRuntime Rt => _rt ?? throw new InvalidOperationException("El motor aún se está iniciando");
 
@@ -82,12 +97,18 @@ public partial class MainWindow : Window
         _lastCpuAt = DateTime.UtcNow;
         _resourceTimer.Tick += (_, _) => UpdateResources();
         _resourceTimer.Start();
+        RtEvents.ItemsSource = _rtEvents;
+        _rtTimer.Tick += async (_, _) => await RefreshRealtimeAsync();
+        _rtTimer.Start();
+        await RefreshRealtimeAsync();
         RefreshAll();
     }
 
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         _scanCts?.Cancel();
+        _rtTimer.Stop();
+        _sessionHost?.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(10));
         _tray?.Dispose();
         _rt?.Dispose();
     }
@@ -153,15 +174,15 @@ public partial class MainWindow : Window
                 ? ((Brush)FindResource("Warn"), "Atención requerida", outdated ? "Las firmas tienen más de 7 días: actualice." : "Algún motor de detección no está disponible.")
                 : ((Brush)FindResource("Good"), "Su equipo está protegido bajo demanda", "Análisis local con firmas, YARA, ClamAV y heurística. La protección en tiempo real llegará en la Fase 2.");
 
-        CardProtection.Text = "Bajo demanda";
-        CardProtectionSub.Text = "Tiempo real: no disponible (Fase 2)";
+        CardProtection.Text = _serviceSeen || _sessionHost is not null ? "Tiempo real" : "Bajo demanda";
+        CardProtectionSub.Text = _rtSummary;
         CardLastScan.Text = last is null ? "Nunca" : last.Started.ToLocalTime().ToString("g");
         CardLastScanSub.Text = last is null ? "" : $"{last.Kind}: {last.Files:N0} archivos, {last.Detections} detecciones";
         CardThreats.Text = malicious.ToString();
         CardThreatsSub.Text = $"maliciosas · {suspicious} sospechosas";
         CardQuarantine.Text = quarantined.ToString();
         CardUpdate.Text = d.LastUpdate?.ToLocalTime().ToString("g") ?? "Sin datos";
-        CardUpdateSub.Text = $"{d.ClamAvSignatures + d.HashSignatures:N0} firmas · paquete {d.SignaturePackageVersion}";
+        CardUpdateSub.Text = $"{d.TotalSignatures:N0} firmas locales · paquete {d.SignaturePackageVersion}";
         CardVt.Text = !vt.KeyConfigured ? "Sin clave" : vt.Enabled ? "Conectado" : "Desactivado";
         CardVtSub.Text = $"Uso hoy {vt.UsedToday}/{vt.DailyQuota} · pendientes {vt.Pending}";
         CardEngines.Text = $"{available}/{engines.Count} activos";
@@ -198,6 +219,87 @@ public partial class MainWindow : Window
         Banner.Visibility = Visibility.Visible;
         if (alert && _tray is not null)
             _tray.ShowBalloonTip(8000, "Santalla AV", message, System.Windows.Forms.ToolTipIcon.Warning);
+    }
+
+    // ================= Tiempo real =================
+
+    /// <summary>
+    /// Estado del servicio SantallaAV por la tubería local; si no está instalado, la protección puede
+    /// alojarse en esta sesión de la GUI (se detiene al cerrar la aplicación).
+    /// </summary>
+    private async Task RefreshRealtimeAsync()
+    {
+        if (_rt is null) return;
+        Protection.ProtectionStatus? status;
+        IReadOnlyList<Protection.ProtectionEvent> events;
+        var svc = await Protection.ProtectionIpc.SendAsync(new("status"), TimeSpan.FromSeconds(1.5));
+        if (svc?.Status is { } s)
+        {
+            _serviceSeen = true;
+            status = s;
+            events = (await Protection.ProtectionIpc.SendAsync(new("events", _lastEventId), TimeSpan.FromSeconds(1.5)))?.Events ?? [];
+        }
+        else
+        {
+            _serviceSeen = false;
+            status = _sessionHost?.Status();
+            events = _sessionHost?.Events.Since(_lastEventId) ?? [];
+        }
+
+        foreach (var e in events)
+        {
+            _lastEventId = Math.Max(_lastEventId, e.Id);
+            _rtEvents.Insert(0, new EventRow(e));
+            if (e.Severity >= Protection.EventSeverity.Threat) Notify($"{e.Title}{(e.Path is null ? "" : " — " + e.Path)} ({e.Action})", true);
+        }
+        while (_rtEvents.Count > 1000) _rtEvents.RemoveAt(_rtEvents.Count - 1);
+
+        RtStart.IsEnabled = !_serviceSeen && _sessionHost is null;
+        RtStop.IsEnabled = _sessionHost is not null;
+        if (status is { Running: true })
+        {
+            RtHero.Background = (Brush)FindResource("Good");
+            RtTitle.Text = _serviceSeen ? "Protección en tiempo real activa (servicio)" : "Protección en tiempo real activa (esta sesión)";
+            RtDetail.Text = $"{status.WatchedRoots} unidades/carpetas vigiladas · procesos: {status.ProcessMonitorMode} · señuelos: {status.Canaries} · " +
+                            $"analizados {status.FilesScanned:N0} · amenazas {status.Threats} · cola {status.QueueLength}" +
+                            (status.Warnings.Count > 0 ? "\n" + string.Join("\n", status.Warnings) : "");
+            _rtSummary = $"{status.FilesScanned:N0} analizados · {status.Threats} amenazas";
+        }
+        else
+        {
+            RtHero.Background = (Brush)FindResource("Warn");
+            RtTitle.Text = "Protección en tiempo real DESACTIVADA";
+            RtDetail.Text = "El servicio SantallaAV no está instalado o no responde. Instálelo (scripts\\install.ps1) o actívela en esta sesión.";
+            _rtSummary = "Tiempo real desactivado";
+        }
+        if (Pages.SelectedItem is TabItem { Tag: "realtime" }) FeedGrid.ItemsSource = Rt.Feeds.Status().Select(f => f with { LastRun = f.LastRun?.ToLocalTime() }).ToList();
+    }
+
+    private async void OnRtStart(object sender, RoutedEventArgs e)
+    {
+        if (_sessionHost is not null) return;
+        RtStart.IsEnabled = false;
+        _sessionHost = new Protection.ProtectionHost(Rt, "gui");
+        await Task.Run(() => _sessionHost.StartAsync());
+        await RefreshRealtimeAsync();
+    }
+
+    private async void OnRtStop(object sender, RoutedEventArgs e)
+    {
+        if (_sessionHost is null) return;
+        var host = _sessionHost;
+        _sessionHost = null;
+        await host.DisposeAsync();
+        await RefreshRealtimeAsync();
+    }
+
+    private async void OnFeedsNow(object sender, RoutedEventArgs e)
+    {
+        Notify("Actualizando fuentes de firmas en segundo plano (VirusShare puede tardar varios minutos)…", false);
+        var results = await Task.Run(() => Rt.Feeds.RunDueAsync(force: false, only: null, CancellationToken.None));
+        Notify(results.Count == 0 ? "Todas las fuentes están al día." : string.Join(" · ", results.Select(r => $"{r.Feed}: {(r.Result.Ok ? "ok" : "error")}")), results.Any(r => !r.Result.Ok));
+        await RefreshRealtimeAsync();
+        RefreshIntel();
     }
 
     // ================= Análisis =================
@@ -406,8 +508,8 @@ public partial class MainWindow : Window
     {
         if (_rt is null) return;
         var d = Rt.Dashboard();
-        IntelSignatures.Text = (d.ClamAvSignatures + d.HashSignatures).ToString("N0");
-        IntelSignaturesSub.Text = $"ClamAV {d.ClamAvSignatures:N0} · Santalla {d.HashSignatures:N0}\n{d.ClamAvVersion}";
+        IntelSignatures.Text = d.TotalSignatures.ToString("N0");
+        IntelSignaturesSub.Text = $"ClamAV {d.ClamAvSignatures - d.ClamAvUnofficialSignatures:N0} + no oficiales {d.ClamAvUnofficialSignatures:N0} · VirusShare {d.BulkHashes:N0} · hashes {d.HashSignatures:N0} · YARA {d.ActiveYaraRules:N0}";
         IntelLastUpdate.Text = d.LastUpdate?.ToLocalTime().ToString("g") ?? "—";
         IntelFamilies.Text = d.KnownThreatFamilies.ToString("N0");
         IntelIocs.Text = d.Indicators.ToString("N0");

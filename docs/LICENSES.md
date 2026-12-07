@@ -19,12 +19,22 @@ Criterio: coste económico cero y compatibilidad con un futuro producto comercia
 | Fuente | Datos | Coste | Condiciones relevantes |
 |---|---|---|---|
 | ClamAV official DB (main/daily/bytecode) | firmas CVD/CLD | gratis | Descargar con freshclam desde el CDN oficial, **máx. 1 comprobación/hora** por IP (bloqueo si se excede). Santalla no redistribuye las bases: cada cliente las descarga. Para uso comercial a gran escala, Cisco recomienda montar un *private mirror* (cvdupdate). |
-| MalwareBazaar (abuse.ch) | hashes + familia | gratis para uso no comercial | Requiere **Auth-Key gratuita**. Terms of Use (4-nov-2025) §3.1/§4.1: acceso gratuito *not-for-profit*; el uso comercial "puede requerir suscripción de pago" vía Spamhaus. **Desactivado por defecto**; se activa con clave + `abusech ack-noncommercial`. |
-| ThreatFox | IOC (hash/URL/IP/dominio) | ídem | Igual que MalwareBazaar. |
-| URLhaus | URL maliciosas | ídem | Igual que MalwareBazaar. |
+| MalwareBazaar (abuse.ch) | hashes + familia | gratis con Auth-Key | **Modelo por equipo**: cada instalación usa su propia Auth-Key gratuita y descarga directamente (no hay redistribución del editor). Se activa al configurar la clave. Términos (4-nov-2025) §3.1/§4.1: el uso comercial "puede requerir" suscripción Spamhaus; la responsabilidad de cada clave es de su titular. |
+| ThreatFox | IOC (hash/URL/IP/dominio) | gratis con Auth-Key | Igual que MalwareBazaar. |
+| URLhaus | URL maliciosas | gratis con Auth-Key | Igual que MalwareBazaar. |
 | Feodo Tracker | IP de C2 botnet | gratis | §3.4: CC0, uso comercial y no comercial. Activado por defecto. |
 | YARAify | reglas YARA comunitarias | gratis | §3.4: plataforma CC0, pero **cada regla declara su licencia** (`yarahub_license`). En la descarga real de 2 106 reglas: 54 CC BY-NC-SA, 35 CC BY-NC, 36 CC BY-SA, 2 CC BY-NC-ND → rechazadas por el filtro; solo se aceptan CC0, CC BY 4.0, MIT, BSD, Apache-2.0, DRL 1.1 y TLP:WHITE/CLEAR. CC BY 4.0 y DRL exigen atribución: el paquete conserva fuente y licencia de cada regla. |
-| VirusTotal API v3 | reputación por hash | Public API gratis **solo uso no comercial** | Ver `VIRUSTOTAL.md`. El producto se entrega con VT **desactivado** hasta que el usuario configure su propia clave. |
+| VirusTotal API v3 | reputación por hash | gratis con clave pública | **Modelo por equipo** (clave propia de cada instalación, cuota 4/min y 500/día). Ver `VIRUSTOTAL.md` para la nota sobre los términos de la API pública. |
+
+## Fuentes de firmas descargadas por cada equipo (Fase 2)
+
+| Fuente | Datos | Licencia / condiciones | Volumen medido |
+|---|---|---|---|
+| SaneSecurity (mirror rollernet) | firmas ClamAV no oficiales (malware, macros, JS, hashes, lista blanca) | uso libre; respetar frecuencia (cada 6 h) | 31 bases, 58 940 firmas |
+| R-fx Linux Malware Detect | `rfxn.hdb`, `rfxn.ndb` | GPL-2.0 (datos de firmas) | incluido arriba |
+| VirusShare | listas públicas de MD5 de muestras | descarga pública para investigación; incluye algún archivo benigno → ver puntuación | 512 listas, 43 319 290 MD5, 661 MB |
+| LOLDrivers | drivers maliciosos y vulnerables (SHA-256) | Apache-2.0 | 340 maliciosos + 1 993 vulnerables |
+| YARA-Forge (Manager) | ~10 000 reglas agregadas con licencia por regla | licencia de cada regla (filtro configurable) | según paquete core/extended/full |
 
 ## Reglas YARA de terceros (candidatas)
 

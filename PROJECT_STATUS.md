@@ -1,6 +1,6 @@
 # PROJECT_STATUS — Santalla AV
 
-Última actualización: 2026-12-07 · Versión 0.1.0 · Fase actual: **1 (MVP) + módulo crítico de inteligencia**
+Última actualización: 2026-12-07 · Versión 0.1.0 · Fase actual: **1–3 implementadas, 4 parcial**
 
 Leyenda: ✅ implementado y probado · 🧪 implementado, prueba parcial · ⏳ pendiente · ❌ fuera de alcance de la fase
 
@@ -55,43 +55,75 @@ Leyenda: ✅ implementado y probado · 🧪 implementado, prueba parcial · ⏳ 
 | Estado de sincronización de equipos | 🧪 | Por carpeta compartida (`status/*.json`); sin servidor central |
 | No distribuir muestras; no usar VT como firmas | ✅ | por diseño (`PackageBuilder` solo exporta firmas/reglas/IOC aprobados) |
 
-## Fase 2 — Protección (pendiente)
+## Corrección de alcance (2026-12-07): modelo por equipo y base de firmas máxima
 
-⏳ Monitor en espacio de usuario (FileSystemWatcher/ETW), supervisión de procesos y PowerShell,
-persistencia (Run, tareas, servicios), comportamiento ransomware, servicio Windows, actualizaciones
-automáticas programadas, `ProcessEvents` (tabla ya creada).
+| Tarea | Estado | Evidencia |
+|---|---|---|
+| VirusTotal y abuse.ch con la clave gratuita de cada equipo (sin plan de pago, sin servidor propio) | ✅ | se activan solos al configurar la clave; `FeedTests`, docs/VIRUSTOTAL.md |
+| ClamAV no oficiales (SaneSecurity + R-fx), validadas con clamscan antes de instalar | ✅ | 31 bases, 58 940 firmas |
+| VirusShare 43,3 M MD5 en conjunto binario ordenado (661 MB, búsqueda sin cargar en RAM) | ✅ | descarga real 21 min; `FeedTests` |
+| LOLDrivers (drivers maliciosos y vulnerables) | ✅ | 2 333 drivers |
+| YARA-Forge (Manager) con filtro de licencias por regla | 🧪 | probado con reglas de ejemplo; descarga real pendiente |
+| **Total firmas locales en el laboratorio** | ✅ | **47 026 377** |
 
-## Fase 3 — Inteligencia (pendiente)
+## Fase 2 — Protección
 
-⏳ Autoenriquecimiento, correlación, generación asistida de reglas (siempre con aprobación humana),
-YARA-Forge con filtro de licencias, evaluación de VTAI como asistente del analista.
+| Tarea | Estado | Evidencia |
+|---|---|---|
+| Monitor de archivos en tiempo real (usuario, todas las unidades fijas) con cuarentena automática | ✅ | `ProtectionTests.Real_time_monitor…` |
+| Supervisión de procesos (WMI), padre-hijo, línea de comandos; termina solo si la imagen es MALICIOSA | 🧪 | heurística probada; terminación sin prueba con malware real |
+| Persistencia (Run, Winlogon, inicio, tareas, servicios) | ✅ | `ProtectionTests` |
+| Manipulación de seguridad (Defender, UAC, cortafuegos, bases propias) — solo alerta | 🧪 | sin prueba automatizada (requiere cambiar el registro real) |
+| Ransomware: señuelos + tasa de cambios + Restart Manager | ✅ | `ProtectionTests` |
+| Conexiones a C2 conocidos (Feodo/ThreatFox) con PID | 🧪 | tabla TCP probada; sin C2 real |
+| Servicio Windows `SantallaAV` + IPC con GUI/CLI | 🧪 | IPC probado; **instalación real no ejecutada** (requiere administrador) |
+| Actualizaciones automáticas (planificador de fuentes) | ✅ | `FeedTests`, ejecución real |
+| GUI: página de tiempo real, eventos, notificaciones, totales de firmas | 🧪 | compila; sin prueba de interfaz automatizada |
 
-## Fase 4 — Producto (pendiente)
+## Fase 3 — Inteligencia
 
-⏳ Minifiltro firmado (requiere certificado EV y firma de Microsoft: **tiene coste**), instalador,
-firma de código de los ejecutables (**tiene coste**), clave de firma en HSM, administración central,
-revisión legal de licencias (ClamAV GPL, abuse.ch comercial, VirusTotal privada).
+| Tarea | Estado | Evidencia |
+|---|---|---|
+| Autoenriquecimiento (cola VT/MB → hash verificado → firma local + reanálisis) | 🧪 | regla de verificación probada; sin clave VT real |
+| Generación asistida de reglas YARA (Proposed, texto escapado) | ✅ | `YaraPipelineTests.Rule_generator…` |
+| Gestión de IOC (`intel ioc search/fp`) | 🧪 | CLI compilada; sin prueba automatizada |
+| Correlación (`santalla correlate`) | 🧪 | CLI compilada |
+| Integración de múltiples fuentes | ✅ | 8 fuentes por equipo + 3 del Manager |
+
+## Fase 4 — Producto
+
+| Tarea | Estado | Evidencia |
+|---|---|---|
+| Distribución autocontenida (`scripts/publish.ps1`) | ✅ | 318 MB; `santalla status` funciona sin SDK |
+| Instalador/desinstalador del servicio (`scripts/install.ps1`, `uninstall.ps1`) | ⏳ | escrito; **no ejecutado** (requiere administrador y tu confirmación) |
+| Políticas firmadas en paquetes (administración centralizada opcional) | ✅ | `UpdateTests.Signed_policy…` |
+| Minifiltro firmado | ❌ | evaluado en docs/MINIFILTER.md: requiere certificado EV (de pago) |
+| Firma de código de los ejecutables | ❌ | requiere certificado (de pago) |
 
 ## Problemas conocidos
 
-1. **Microsoft Defender bloquea textos de reglas YARA comunitarias** (contienen fragmentos de malware).
-   Mitigado: los clientes reciben reglas compiladas sin texto; en el Manager, los bloqueos dejan la regla
-   *Proposed*. 5 reglas quedaron marcadas *Rejected* en la base de laboratorio antes de la corrección
-   (no hay comando para re-encolarlas aún).
-2. EICAR escrito en disco lo elimina Defender inmediatamente; ClamAV se verificó con EICAR en memoria.
-3. El primer análisis de 1 053 archivos tardó 299 s; repetido sobre una base nueva tardó 21 s. Causa
-   no aislada (hipótesis: caché fría del catálogo de firmas de Windows/Defender). Instrumentado el tiempo
-   por motor en el registro para investigarlo.
-4. Rutas con caracteres no ASCII: la salida de yara64 se lee como UTF-8; no probado con rutas no ASCII.
-5. `clamd` consume ~960 MB de RAM con las bases completas y tarda ~22 s en arrancar.
-6. Scripts y ejecutables sin firma ni reputación quedan *Desconocido* por política
-   (`requireTrustEvidenceForExecutables`); con VirusTotal configurado muchos pasarán a Seguro.
-7. ZIP cifrados no se inspeccionan (los marca como análisis incompleto); RAR/7z no soportados (ClamAV sí los inspecciona).
-8. La GUI aplica algunos cambios de configuración solo tras reiniciarse.
-9. Sin firma de código en los ejecutables (Fase 4).
+1. **Microsoft Defender bloquea textos de reglas YARA comunitarias**. Mitigado (reglas compiladas en los
+   clientes; en el Manager los bloqueos dejan la regla *Proposed*). 5 reglas quedaron *Rejected* en la base de
+   laboratorio antes de la corrección.
+2. EICAR escrito en disco lo elimina Defender; ClamAV se verificó con EICAR en memoria.
+3. **ClamAV es lento con PE grandes**: 254 s para 150 drivers (96 MB) con solo firmas oficiales (clamscan).
+   Las bases no oficiales no son la causa, salvo MiscreantPunch (×12, retirada del perfil por defecto).
+   Mitigación: se omiten en ClamAV los archivos de `%WINDIR%` firmados por catálogo (opción
+   `clamAv.skipWindowsCatalogSigned`). Corrección: el dato antiguo de "1,7 s" era erróneo (clamd detenido).
+4. Varios `clamd` simultáneos si se arrancaba otro mientras el primero cargaba firmas: corregido.
+5. VirusShare incluye archivos benignos (5 `.Wdf` de Windows detectados): mitigado en la puntuación.
+6. `clamd` consume ~960 MB de RAM y tarda ~22 s en arrancar; VirusShare ocupa 661 MB y ~2 GB de descarga inicial.
+7. Monitor en espacio de usuario: actúa tras el evento; el sondeo WMI sin privilegios puede perder procesos muy breves.
+8. Con ProgramData escribible por usuarios (requisito actual de la GUI), malware con privilegios de usuario
+   podría alterar bases; siguiente paso: que la GUI haga los cambios a través del servicio.
+9. Scripts/ejecutables sin firma ni reputación quedan *Desconocido* por política.
+10. ZIP cifrados no se inspeccionan; RAR/7z solo vía ClamAV. Rutas no ASCII en YARA sin probar.
 
 ## Registro de cambios
 
+* 2026-12-07 (tarde) — Modelo por equipo para VT/abuse.ch; fuentes SaneSecurity, R-fx, VirusShare,
+  LOLDrivers, YARA-Forge; Fases 2, 3 y 4 (servicio, monitores, enriquecimiento, generador de reglas,
+  correlación, políticas firmadas, publicación/instalación). 65 pruebas en verde.
 * 2026-12-07 — Arquitectura y documentación. Herramientas: .NET 10.0.404, YARA 4.6.0, ClamAV 1.5.5 +
   firmas oficiales. Implementación completa de Fase 1 y del módulo de inteligencia; 50 pruebas
   automatizadas en verde; laboratorio manual, pipeline real de inteligencia y medición de falsos positivos.

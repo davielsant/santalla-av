@@ -18,6 +18,7 @@ public sealed class IntelCommands(SantallaRuntime rt, CliArgs cli, CancellationT
     [
         new FeodoSource(rt.Http, rt.Secrets, rt.Settings.AbuseCh),
         new YaraifySource(rt.Http, rt.Secrets, rt.Settings.AbuseCh),
+        new Intel.Rules.YaraForgeSource(rt.Http, rt.Settings.AbuseCh, Settings.YaraForgePackage),
         new MalwareBazaarSource(rt.Http, rt.Secrets, rt.Settings.AbuseCh),
         new ThreatFoxSource(rt.Http, rt.Secrets, rt.Settings.AbuseCh),
         new UrlhausSource(rt.Http, rt.Secrets, rt.Settings.AbuseCh),
@@ -91,7 +92,7 @@ public sealed class IntelCommands(SantallaRuntime rt, CliArgs cli, CancellationT
             case "package":
                 var outDir = cli.Opt("out") ?? Path.Combine(rt.Paths.Root, "packages");
                 var channel = cli.Opt("publish") ?? Settings.PublishChannel;
-                var builder = new PackageBuilder(rt.Db, Keys, rt.Log, rt.YaraCli, rt.Paths.Temp);
+                var builder = new PackageBuilder(rt.Db, Keys, rt.Log, rt.YaraCli, rt.Paths.Temp) { PolicyFile = Path.Combine(rt.Paths.Root, "policy.json") };
                 var pkg = builder.Build(outDir, channel);
                 Console.WriteLine($"Paquete {pkg.Version}: {pkg.FullPath}");
                 foreach (var (k, n) in pkg.Manifest.Counts) Console.WriteLine($"  {k}: {n}");
@@ -101,6 +102,43 @@ public sealed class IntelCommands(SantallaRuntime rt, CliArgs cli, CancellationT
                     builder.Publish(pkg, channel);
                     Console.WriteLine($"Publicado en {channel}");
                 }
+                return 0;
+
+            case "propose-rule":
+                var dir = cli.At(2) ?? throw new ArgumentException("Indique la carpeta con muestras de una misma familia");
+                var samples = Directory.GetFiles(dir, "*", SearchOption.AllDirectories);
+                var gs = Settings;
+                var generated = RuleGenerator.Propose(cli.Opt("name") ?? new DirectoryInfo(dir).Name, samples,
+                    IntelPipeline.CorpusFiles(gs.BenignCorpus, cli.Int("max", 800)));
+                if (generated is null) { Console.WriteLine("No se encontraron cadenas comunes exclusivas de las muestras."); return 1; }
+                var newId = RuleGenerator.Save(rt.Db.Yara, generated);
+                rt.Log.Audit("YARA_GENERATED", $"id={newId} rule={generated.Name} samples={generated.Samples}");
+                Console.WriteLine($"Regla #{newId} {generated.Name} propuesta a partir de {generated.Samples} muestras ({generated.Strings.Count} cadenas):");
+                foreach (var str in generated.Strings) Console.WriteLine("    " + Core.Validation.Clip(str, 80));
+                Console.WriteLine("Estado: Proposed. Siguiente paso: santalla intel validate-yara  →  intel approve <id> --by <analista>");
+                return 0;
+
+            case "ioc":
+                if (cli.At(2) == "fp")
+                {
+                    if (!Enum.TryParse<IndicatorType>(cli.At(3), true, out var fpType) || cli.At(4) is not { } fpValue) throw new ArgumentException("Uso: intel ioc fp <tipo> <valor>");
+                    var ok = rt.Db.Intel.SetValidation(fpType, fpValue, ValidationState.FalsePositive);
+                    if (fpType == IndicatorType.Sha256) rt.Db.Signatures.MarkFalsePositive(fpValue);
+                    rt.Log.Audit("IOC_FALSE_POSITIVE", $"{fpType} {fpValue}");
+                    Console.WriteLine(ok ? "Marcado como falso positivo (no se reactivará aunque el feed lo vuelva a enviar)." : "No existe ese indicador.");
+                    return ok ? 0 : 1;
+                }
+                var term = cli.At(3) ?? cli.At(2) ?? throw new ArgumentException("Uso: intel ioc search <valor> | intel ioc fp <tipo> <valor>");
+                var found = Enum.GetValues<IndicatorType>().Select(t => rt.Db.Intel.Find(t, term.Trim().ToLowerInvariant()) ?? rt.Db.Intel.Find(t, term.Trim())).OfType<Indicator>().ToList();
+                if (found.Count == 0) Console.WriteLine("Sin coincidencias exactas en la base de IOC.");
+                foreach (var i in found)
+                {
+                    Console.WriteLine($"{i.Type} {i.Value}");
+                    Console.WriteLine($"  familia {i.Family} · clasificación {i.Classification} · confianza {i.Confidence:P0} · estado {i.Validation}");
+                    Console.WriteLine($"  fuentes {i.Source} · visto {i.FirstSeen:u} → {i.LastSeen:u}  {i.Reference}");
+                }
+                if (Core.Validation.IsSha256(term) && rt.Db.Signatures.FindBySha256(term.ToLowerInvariant()) is { } sig)
+                    Console.WriteLine($"Firma local: {sig.ThreatName} ({sig.Source}, confianza {sig.Confidence:P0})");
                 return 0;
 
             case "endpoints":

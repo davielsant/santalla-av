@@ -6,5 +6,6 @@
   <ItemGroup>
     <ProjectReference Include="..\Santalla.Host\Santalla.Host.csproj" />
     <ProjectReference Include="..\Santalla.IntelManager\Santalla.IntelManager.csproj" />
+    <ProjectReference Include="..\Santalla.Protection\Santalla.Protection.csproj" />
   </ItemGroup>
 </Project>

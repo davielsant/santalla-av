@@ -128,7 +128,7 @@ public sealed class UpdateClient(SantallaPaths paths, SantallaDatabase db, Updat
         var manifest = JsonSerializer.Deserialize<PackageManifest>(manifestBytes, PackageFormat.Json)
                        ?? throw new InvalidDataException("manifiesto vacío");
         if (manifest.Format != 1) throw new InvalidDataException($"formato {manifest.Format} no soportado");
-        var allowed = new[] { PackageFormat.Signatures, PackageFormat.Revoked, PackageFormat.Yara, PackageFormat.YaraCompiled, PackageFormat.Behavior, PackageFormat.Ioc };
+        var allowed = new[] { PackageFormat.Signatures, PackageFormat.Revoked, PackageFormat.Yara, PackageFormat.YaraCompiled, PackageFormat.Behavior, PackageFormat.Ioc, PackageFormat.Policy };
         var files = new Dictionary<string, byte[]>();
         foreach (var f in manifest.Files)
         {
@@ -177,8 +177,41 @@ public sealed class UpdateClient(SantallaPaths paths, SantallaDatabase db, Updat
             var rules = JsonSerializer.Deserialize<List<BehaviorRule>>(files[PackageFormat.Behavior], PackageFormat.Json) ?? [];
             db.Behavior.Upsert(rules);
         }
+        if (files.TryGetValue(PackageFormat.Policy, out var policy)) ApplyPolicy(policy);
         if (files.ContainsKey(PackageFormat.Ioc))
             db.Intel.UpsertIndicators(PackageFormat.ReadIocs(Text(PackageFormat.Ioc)).ToList());
+    }
+
+    /// <summary>
+    /// Fusiona la política firmada del administrador en settings.json (las claves de la política prevalecen;
+    /// el resto de la configuración local se conserva). Algunas opciones se aplican al reiniciar.
+    /// Nunca puede contener secretos: las claves de API viven en el almacén DPAPI de cada equipo.
+    /// </summary>
+    private void ApplyPolicy(byte[] json)
+    {
+        var policy = System.Text.Json.Nodes.JsonNode.Parse(json) as System.Text.Json.Nodes.JsonObject
+                     ?? throw new InvalidDataException("policy.json no es un objeto JSON");
+        var current = File.Exists(paths.SettingsFile)
+            ? System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(paths.SettingsFile)) as System.Text.Json.Nodes.JsonObject ?? []
+            : [];
+        Merge(current, policy);
+        // Se valida que el resultado sigue siendo una configuración legible antes de escribirla.
+        _ = JsonSerializer.Deserialize<SantallaSettings>(current.ToJsonString(), SantallaSettings.JsonOptions)
+            ?? throw new InvalidDataException("la política produce una configuración inválida");
+        var tmp = paths.SettingsFile + ".tmp";
+        File.WriteAllText(tmp, current.ToJsonString(SantallaSettings.JsonOptions));
+        File.Move(tmp, paths.SettingsFile, overwrite: true);
+        log.Audit("POLICY_APPLIED", string.Join(",", policy.Select(kv => kv.Key)));
+    }
+
+    public static void Merge(System.Text.Json.Nodes.JsonObject target, System.Text.Json.Nodes.JsonObject source)
+    {
+        foreach (var (key, value) in source)
+        {
+            var existingKey = target.Select(kv => kv.Key).FirstOrDefault(k => k.Equals(key, StringComparison.OrdinalIgnoreCase)) ?? key;
+            if (value is System.Text.Json.Nodes.JsonObject obj && target[existingKey] is System.Text.Json.Nodes.JsonObject sub) Merge(sub, obj);
+            else target[existingKey] = value?.DeepClone();
+        }
     }
 
     /// <summary>Un paquete completo sustituye las firmas distribuidas, conservando las locales del usuario.</summary>
@@ -197,6 +230,7 @@ public sealed class UpdateClient(SantallaPaths paths, SantallaDatabase db, Updat
             d.ReleaseFile();
             File.Copy(d.Path, Path.Combine(dir, Path.GetFileName(d.Path)), overwrite: true);
         }
+        if (File.Exists(paths.SettingsFile)) File.Copy(paths.SettingsFile, Path.Combine(dir, "settings.json"), overwrite: true);
         return dir;
     }
 
@@ -211,6 +245,8 @@ public sealed class UpdateClient(SantallaPaths paths, SantallaDatabase db, Updat
                 if (File.Exists(d.Path + suffix)) File.Delete(d.Path + suffix);
             File.Copy(src, d.Path, overwrite: true);
         }
+        var settings = Path.Combine(dir, "settings.json");
+        if (File.Exists(settings)) File.Copy(settings, paths.SettingsFile, overwrite: true);
     }
 
     private void PruneBackups()

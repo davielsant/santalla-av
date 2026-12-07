@@ -1,62 +1,65 @@
 # Fuentes de inteligencia y Threat Intelligence Manager
 
-## Estado de cada fuente (coste cero)
+## Modelo
 
-| Fuente | Integración | Clave | Comercial | Estado |
-|---|---|---|---|---|
-| ClamAV oficial (main/daily/bytecode) | `clamd` + `freshclam` por equipo | no | sí (cada equipo descarga; no se redistribuye) | ✅ probado: 3 642 941 firmas |
-| YARA propias (`rules/yara/santalla`) | compiladas en el cliente | — | sí | ✅ 4 archivos, 8 reglas |
-| YARAify / YARAhub | `IntelManager` → validación → paquete compilado | no | CC0 (plataforma); **cada regla con su licencia** → filtro | ✅ probado: 1 881 reglas en producción de laboratorio |
-| Feodo Tracker | IOC IP:puerto de C2 | no | CC0 | ✅ probado |
-| MalwareBazaar | hashes recientes (48 h) + consulta por hash | Auth-Key gratuita | **de pago** (Spamhaus) | ⚙ implementado, requiere clave + `abusech ack-noncommercial` |
-| ThreatFox | IOC (hash/URL/dominio/IP) | Auth-Key | **de pago** | ⚙ implementado, ídem |
-| URLhaus | URL de distribución de malware | Auth-Key | **de pago** | ⚙ implementado, ídem |
-| VirusTotal v3 | reputación por hash bajo demanda | API key | API pública **no comercial** | ⚙ implementado; sin clave en este equipo |
+* **Por equipo** (cliente/servicio, `santalla feeds …`): fuentes de firmas ya curadas por su proveedor que cada
+  instalación descarga directamente y de forma gratuita, con sus propias claves cuando la fuente las pide.
+  No hay servidor del editor ni redistribución de esos datos.
+* **Manager** (equipo del editor/laboratorio, `santalla intel …`): reglas YARA comunitarias, que sí deben
+  validarse (sintaxis, falsos positivos, laboratorio) y aprobarse antes de distribuirse en paquetes firmados.
 
-Condiciones de abuse.ch consultadas el 2026-12-07 (Terms of Use, vigentes desde 4-nov-2025): uso
-comercial de MalwareBazaar, URLhaus y ThreatFox puede requerir suscripción de pago gestionada por
-Spamhaus; Feodo Tracker, SSL Blacklist y YARAify son CC0 para uso comercial y no comercial. Además
-prohíben la recolección masiva automatizada fuera de lo permitido: el Manager descarga los volcados
-"recent" una vez por ejecución, no navega ni recorre páginas.
+## Fuentes por equipo (medido en el laboratorio el 2026-12-07)
 
-## Flujo del Manager (equipo editor/laboratorio)
+| Fuente | Intervalo | Clave | Resultado real |
+|---|---|---|---|
+| ClamAV oficial (freshclam) | 1 h (límite del CDN) | no | main 63 + daily 28204 + bytecode 339 = 3 642 941 firmas |
+| ClamAV no oficiales: SaneSecurity + R-fx | 6 h | no | 31 bases, 58 940 firmas (perfil "malware"; "all" añade phishing/spam y MiscreantPunch) |
+| VirusShare (MD5) | 24 h, incremental y reanudable | no | 512 listas → 43 319 290 hashes únicos en 661 MB, 21 min la primera vez |
+| LOLDrivers | 24 h | no | 340 drivers maliciosos (Malicioso) + 1 993 vulnerables (Sospechoso) |
+| abuse.ch Feodo Tracker | 1 h | no | IOC de C2 (los caducados se descartan) |
+| abuse.ch MalwareBazaar / ThreatFox / URLhaus | 1 h | Auth-Key gratuita del equipo | implementado, sin clave en el laboratorio |
+| VirusTotal (cola de consultas) | 15 min, dentro de la cuota | API key gratuita del equipo | implementado, sin clave en el laboratorio |
+| Paquete Santalla firmado | 4 h | clave pública del editor | 1 881 reglas YARA validadas + 4 propias |
+
+**Total de firmas utilizables sin Internet en el laboratorio: 47 026 377.**
+
+### Control de falsos positivos de las listas masivas
+
+VirusShare contiene hashes de cualquier archivo enviado como muestra; en el laboratorio coincidió con 5
+archivos `.Wdf` legítimos de Windows. Por eso una coincidencia solo en una lista masiva:
+
+* pesa 90 en contenido ejecutable (PE, scripts, documentos de Office/PDF, comprimidos) y 30 (informativa) en el resto;
+* no impide que una firma digital válida (incrustada o del catálogo de Windows) rebaje el veredicto a Sospechoso.
+
+Tras el ajuste: 0 falsos positivos en 1 042 archivos de System32\drivers y Program Files\Common Files.
+
+## Fuentes del Manager
+
+| Fuente | Licencia | Estado |
+|---|---|---|
+| YARAify / YARAhub | plataforma CC0; licencia por regla (`yarahub_license`) | probado: 1 977 aceptadas, 129 rechazadas por licencia/TLP |
+| YARA-Forge (core/extended/**full**) | licencia por regla (`license`) | implementado y probado con reglas de ejemplo (imports y reglas privadas dependientes) |
+| Reglas generadas (`intel propose-rule`) | propia | prueba automática: 3 muestras simuladas → regla validada |
+| Reglas propias (`rules/yara/santalla`) | propia | 8 reglas |
+
+Licencias de reglas: se aceptan permisivas, CC BY(-SA), GPL, DRL y Elastic License v2. Las NC/ND solo con
+`abuseCh.acceptNonCommercialRuleLicenses = true` (obligan al autor de cada regla, no a la plataforma).
+
+## Flujo del Manager
 
 ```
-santalla --home <dir-manager> intel fetch            # descarga, normaliza, deduplica, caduca
-santalla --home <dir-manager> intel promote          # hashes validados → firmas (descarta los del corpus benigno)
+santalla --home <dir-manager> intel fetch            # YARAify, YARA-Forge, abuse.ch, Feodo
 santalla --home <dir-manager> intel validate-yara    # sintaxis + rendimiento + corpus benigno + laboratorio
-santalla --home <dir-manager> intel rules --state Validated
+santalla --home <dir-manager> intel propose-rule <carpeta-muestras> --name Familia   # opcional
 santalla --home <dir-manager> intel approve <id…> --by <analista>   # SIEMPRE humano
-santalla --home <dir-manager> intel keygen           # una sola vez; la pública va a los clientes
 santalla --home <dir-manager> intel package --publish \\servidor\santalla-updates
 ```
 
-Clientes:
-
-```
-santalla update trust signing-public.pem
-santalla update channel \\servidor\santalla-updates
-santalla update check            # o desde la GUI → Actualizaciones
-```
-
-El canal es una carpeta (local o compartida) o una URL HTTPS estática: distribución sin coste.
-Los clientes con canal de carpeta escriben `status\<equipo>.json`; el Manager los recoge con
-`intel endpoints` para el panel de sincronización.
+`policy.json` en el directorio del Manager se incluye firmado en el paquete y se fusiona en la configuración
+de los clientes (administración centralizada opcional; nunca puede contener claves).
 
 ## Por qué las reglas de terceros viajan compiladas
 
-Los textos de reglas YARA comunitarias contienen fragmentos de malware en claro. Microsoft Defender
-los detecta (comprobado: `Trojan:PowerShell/AmsiScanBypass.C`, `TrojanDownloader:SH/SAgent.B!MTB`…) y
-bloquea los archivos temporales que `yarac` necesita. Por eso:
-
-* El Manager compila las reglas aprobadas y el paquete firmado incluye `yara.yarc` + metadatos
-  (nombre, fuente, licencia, SHA-256 del texto). **El cliente nunca escribe texto de reglas de terceros.**
-* Las reglas propias se escriben con cadenas escapadas (`\xNN` / hexadecimal) y no se autodetectan.
-* En el Manager, un bloqueo del archivo temporal se trata como error de entorno: la regla queda
-  *Proposed* (no se rechaza). En el equipo de laboratorio, el administrador puede decidir añadir una
-  exclusión de Defender para su carpeta de trabajo; Santalla nunca lo hace por sí mismo.
-
-## Estados de un indicador o regla
-
-`Proposed → Validated → Approved → Active`; además `Rejected`, `FalsePositive`, `Expired`.
-Un falso positivo confirmado no se reactiva aunque el feed vuelva a enviarlo.
+Microsoft Defender detecta los textos de reglas comunitarias (contienen fragmentos de malware) y bloquea los
+archivos temporales que necesita `yarac`. El Manager compila y el paquete lleva `yara.yarc` + metadatos; los
+clientes nunca escriben esos textos. En el Manager, un bloqueo deja la regla *Proposed* (no la rechaza).

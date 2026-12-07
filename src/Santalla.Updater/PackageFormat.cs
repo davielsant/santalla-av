@@ -53,6 +53,8 @@ public static class PackageFormat
     public const string YaraCompiled = "yara.yarc";
     public const string Behavior = "behavior.json";
     public const string Ioc = "ioc.tsv";
+    /// <summary>Política opcional del administrador (fragmento de settings.json que se fusiona en los clientes).</summary>
+    public const string Policy = "policy.json";
     public const long MaxEntryBytes = 512L * 1024 * 1024;
 
     public static readonly JsonSerializerOptions Json = new()

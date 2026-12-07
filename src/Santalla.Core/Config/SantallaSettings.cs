@@ -14,6 +14,8 @@ public sealed class SantallaSettings
     public ClamAvSettings ClamAv { get; set; } = new();
     public VirusTotalSettings VirusTotal { get; set; } = new();
     public AbuseChSettings AbuseCh { get; set; } = new();
+    public FeedSettings Feeds { get; set; } = new();
+    public RealTimeSettings RealTime { get; set; } = new();
     public UpdateSettings Updates { get; set; } = new();
     /// <summary>Rutas o patrones excluidos (prefijo de ruta, sin distinguir mayúsculas).</summary>
     public List<string> Exclusions { get; set; } = [];
@@ -113,12 +115,17 @@ public sealed class ClamAvSettings
     /// <summary>Directorio con clamd/freshclam. Vacío = autodetección.</summary>
     public string? BinDirectory { get; set; }
     public long MaxStreamBytes { get; set; } = 100L * 1024 * 1024;
+    /// <summary>Omitir en ClamAV los archivos de %WINDIR% firmados por el catálogo de Windows (rendimiento).</summary>
+    public bool SkipWindowsCatalogSigned { get; set; } = true;
 }
 
 public sealed class VirusTotalSettings
 {
-    /// <summary>Desactivado por defecto: requiere clave propia del usuario (ver docs/VIRUSTOTAL.md).</summary>
-    public bool Enabled { get; set; }
+    /// <summary>
+    /// Modelo por equipo: cada instalación consulta con su propia clave gratuita (cuota pública 4/min, 500/día).
+    /// Solo actúa si hay clave configurada en este equipo.
+    /// </summary>
+    public bool Enabled { get; set; } = true;
     public string BaseUrl { get; set; } = "https://www.virustotal.com/api/v3/";
     /// <summary>Valores de la API pública; ajustar al contratar la Private API.</summary>
     public int RequestsPerMinute { get; set; } = 4;
@@ -141,21 +148,86 @@ public sealed class SubmissionPolicy
 }
 
 /// <summary>
-/// abuse.ch: Feodo Tracker y YARAify son CC0 (uso comercial libre). MalwareBazaar, ThreatFox y
-/// URLhaus requieren Auth-Key y, para uso comercial, suscripción de pago (Spamhaus). Por eso solo se
-/// activan con clave y confirmación explícita de uso no comercial (ver docs/LICENSES.md).
+/// abuse.ch. Modelo por equipo: cada instalación usa su propia Auth-Key gratuita para MalwareBazaar,
+/// ThreatFox y URLhaus (se activan solas al configurar la clave). Feodo Tracker y YARAify no necesitan clave.
 /// </summary>
 public sealed class AbuseChSettings
 {
     public bool FeodoEnabled { get; set; } = true;
     public bool YaraifyEnabled { get; set; } = true;
-    /// <summary>El operador declara uso no comercial (o suscripción contratada) para MB/ThreatFox/URLhaus.</summary>
-    public bool NonCommercialUseAcknowledged { get; set; }
-    /// <summary>Usar MalwareBazaar como proveedor de reputación por hash en el cliente.</summary>
-    public bool UseForLookups { get; set; }
-    /// <summary>Licencias de reglas YARA aceptadas para un producto distribuible.</summary>
+    public bool MalwareBazaarEnabled { get; set; } = true;
+    public bool ThreatFoxEnabled { get; set; } = true;
+    public bool UrlhausEnabled { get; set; } = true;
+    /// <summary>Usar MalwareBazaar como proveedor de reputación por hash (si hay Auth-Key).</summary>
+    public bool UseForLookups { get; set; } = true;
+    /// <summary>
+    /// Licencias de reglas YARA aceptadas al redistribuirlas en paquetes. Las licencias NC/ND
+    /// (no comercial / sin derivados) obligan al autor de la regla, no a la plataforma: se aceptan
+    /// solo si <see cref="AcceptNonCommercialRuleLicenses"/> es true.
+    /// </summary>
     public List<string> AcceptedRuleLicenses { get; set; } =
-        ["CC0", "CC0 1.0", "CC BY 4.0", "CC-BY-4.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "BSD", "Apache-2.0", "Apache 2.0", "DRL 1.1", "Detection Rule License 1.1"];
+    [
+        "CC0", "CC0 1.0", "CC BY 4.0", "CC-BY-4.0", "CC BY-SA 4.0", "CC-BY-SA-4.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "BSD",
+        "Apache-2.0", "Apache 2.0", "Apache License 2.0", "DRL 1.1", "Detection Rule License 1.1", "Detection Rule License (DRL) 1.1",
+        "GPL-2.0", "GPL-3.0", "GPLv2", "GPLv3", "LGPL-3.0", "Elastic License v2", "Elastic License 2.0",
+    ];
+    public bool AcceptNonCommercialRuleLicenses { get; set; }
+}
+
+/// <summary>
+/// Fuentes de firmas que cada equipo descarga directamente (sin pasar por el Manager): son datos de
+/// firmas ya curados por su proveedor, no reglas que deban validarse antes de activarse.
+/// </summary>
+public sealed class FeedSettings
+{
+    /// <summary>Firmas no oficiales de ClamAV (SaneSecurity, R-fx LMD) cargadas por clamd.</summary>
+    public bool ClamAvUnofficialEnabled { get; set; } = true;
+    /// <summary>"malware" (por defecto) o "all" (añade bases de phishing/spam orientadas a correo).</summary>
+    public string ClamAvUnofficialProfile { get; set; } = "malware";
+    public string SaneSecurityMirror { get; set; } = "https://mirror.rollernet.us/sanesecurity/";
+    public int ClamAvUnofficialIntervalHours { get; set; } = 6;
+
+    /// <summary>Listas públicas de MD5 de VirusShare (≈67 M de hashes, ≈1 GB en disco).</summary>
+    public bool VirusShareEnabled { get; set; } = true;
+    /// <summary>0 = todas las listas; N = solo las N más recientes.</summary>
+    public int VirusShareMaxFiles { get; set; }
+    public int VirusShareIntervalHours { get; set; } = 24;
+
+    /// <summary>LOLDrivers: drivers vulnerables y maliciosos (BYOVD).</summary>
+    public bool LolDriversEnabled { get; set; } = true;
+    public int LolDriversIntervalHours { get; set; } = 24;
+
+    /// <summary>abuse.ch (MalwareBazaar/ThreatFox/URLhaus/Feodo) descargado en cada equipo.</summary>
+    public int AbuseChIntervalHours { get; set; } = 1;
+}
+
+/// <summary>Protección en tiempo real (monitor en espacio de usuario, Fase 2).</summary>
+public sealed class RealTimeSettings
+{
+    public bool Enabled { get; set; } = true;
+    /// <summary>Vigilar todas las unidades fijas (si no, solo carpetas de usuario, temporales e inicio).</summary>
+    public bool WatchAllFixedDrives { get; set; } = true;
+    /// <summary>Vigilar Descargas, Escritorio, temporales e inicio aunque no se vigilen todas las unidades.</summary>
+    public bool WatchDefaultUserFolders { get; set; } = true;
+    public List<string> ExtraPaths { get; set; } = [];
+    /// <summary>Tiempo sin cambios antes de analizar un archivo (evita analizar descargas a medias).</summary>
+    public int SettleMilliseconds { get; set; } = 1500;
+    public int MaxQueue { get; set; } = 20000;
+    public int Workers { get; set; } = 2;
+    /// <summary>Acción en tiempo real ante un malicioso (por defecto cuarentena, reversible).</summary>
+    public ThreatAction OnMalicious { get; set; } = ThreatAction.Quarantine;
+    public bool ProcessMonitor { get; set; } = true;
+    public bool PersistenceMonitor { get; set; } = true;
+    public int PersistenceIntervalSeconds { get; set; } = 30;
+    public bool TamperMonitor { get; set; } = true;
+    /// <summary>Archivos señuelo para detectar cifrado masivo (ransomware).</summary>
+    public bool RansomwareCanaries { get; set; } = true;
+    /// <summary>Umbral de cambios por minuto en carpetas de usuario que dispara la alerta de ransomware.</summary>
+    public int RansomwareChangesPerMinute { get; set; } = 300;
+    public bool NetworkMonitor { get; set; } = true;
+    public int NetworkIntervalSeconds { get; set; } = 30;
+    /// <summary>Consultar reputación (VirusTotal/MalwareBazaar) automáticamente para ejecutables desconocidos.</summary>
+    public bool AutoEnrichUnknown { get; set; } = true;
 }
 
 public sealed class UpdateSettings
@@ -165,4 +237,6 @@ public sealed class UpdateSettings
     /// <summary>Clave pública ECDSA P-256 (PEM) que firma los paquetes.</summary>
     public string? PublicKeyPem { get; set; }
     public int KeepBackups { get; set; } = 3;
+    /// <summary>Intervalo de comprobación del canal de paquetes firmados.</summary>
+    public int CheckIntervalHours { get; set; } = 4;
 }
