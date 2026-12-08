@@ -25,6 +25,7 @@ public sealed class Commands(SantallaRuntime rt, Protection.ISantallaBackend bac
           scan [rutas…] [--quick|--full]       Analiza (por defecto: análisis rápido)
                [--no-reputation] [--quarantine] [--json] [--all]
           history | incidents                  Historial de análisis / incidentes
+          incidents close [--path <prefijo>]   Marca como revisadas las alertas abiertas (administrador)
           verify                               Integridad del programa (manifest.json) y de las bases
           yara check                           Compila el conjunto YARA activo
 
@@ -531,8 +532,10 @@ public sealed class Commands(SantallaRuntime rt, Protection.ISantallaBackend bac
         return 0;
     }
 
-    public int Incidents()
+    public async Task<int> IncidentsAsync()
     {
+        if (cli.At(1) == "close")
+            return Print(await backend.CloseAlertsAsync(cli.Opt("path") is { } p ? Path.GetFullPath(p) : null));
         foreach (var i in rt.Db.Operational.Incidents(50))
             Console.WriteLine($"#{i.Id,-5} {i.At.ToLocalTime():g}  {Label(i.Verdict),-11} {i.Score,3}  {i.ThreatName ?? "-",-30} {i.Action}/{i.Status}  {i.Path}");
         return 0;

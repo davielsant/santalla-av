@@ -235,7 +235,7 @@ public static class ProtectionIpc
             case "update.rollback":
                 return From(Operations.Rollback(rt));
             case "incidents.close":
-                return From(Operations.CloseAlerts(rt, caller.Name));
+                return From(Operations.CloseAlerts(rt, caller.Name, req.Path));
             default:
                 return new Response(false, Message: "orden no válida");
         }
@@ -384,5 +384,5 @@ public sealed class ServiceBackend(string pipeName = ProtectionIpc.PipeName, boo
     public Task<OpResult> CheckUpdatesAsync() => Op(new("update.check"), Long);
     public Task<OpResult> ApplyPackageAsync(string packagePath) => Op(new("update.apply", Path: packagePath), Long);
     public Task<OpResult> RollbackAsync() => Op(new("update.rollback"), Long);
-    public Task<OpResult> CloseAlertsAsync() => Op(new("incidents.close"));
+    public Task<OpResult> CloseAlertsAsync(string? pathPrefix = null) => Op(new("incidents.close", Path: pathPrefix));
 }

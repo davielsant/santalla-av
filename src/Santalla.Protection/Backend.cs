@@ -100,7 +100,7 @@ public interface ISantallaBackend
     Task<OpResult> ApplyPackageAsync(string packagePath);
     Task<OpResult> RollbackAsync();
     /// <summary>Marca como revisadas las alertas abiertas (requiere administrador con el servicio).</summary>
-    Task<OpResult> CloseAlertsAsync();
+    Task<OpResult> CloseAlertsAsync(string? pathPrefix = null);
 }
 
 /// <summary>Análisis en segundo plano con resultados consultables por sondeo (lo usan el servicio y el modo local).</summary>
@@ -236,7 +236,7 @@ public sealed class LocalBackend(SantallaRuntime rt) : ISantallaBackend
     public Task<OpResult> CheckUpdatesAsync() => Operations.CheckUpdatesAsync(rt, CancellationToken.None);
     public Task<OpResult> ApplyPackageAsync(string packagePath) => Operations.ApplyPackageAsync(rt, packagePath, CancellationToken.None);
     public Task<OpResult> RollbackAsync() => Run(() => Operations.Rollback(rt));
-    public Task<OpResult> CloseAlertsAsync() => Run(() => Operations.CloseAlerts(rt, Environment.UserName));
+    public Task<OpResult> CloseAlertsAsync(string? pathPrefix = null) => Run(() => Operations.CloseAlerts(rt, Environment.UserName, pathPrefix));
 
     private static Task<OpResult> Run(Func<OpResult> op) => Task.Run(op);
 }
@@ -389,10 +389,11 @@ public static class Operations
         }
     }
 
-    public static OpResult CloseAlerts(SantallaRuntime rt, string reviewer)
+    public static OpResult CloseAlerts(SantallaRuntime rt, string reviewer, string? pathPrefix = null)
     {
-        var n = rt.Db.Operational.CloseOpenAlerts(reviewer);
-        rt.Log.Audit("ALERTS_CLOSED", $"{n} alertas revisadas por {reviewer}");
+        if (pathPrefix is not null && !Path.IsPathFullyQualified(pathPrefix)) return OpResult.Fail("El prefijo debe ser una ruta absoluta");
+        var n = rt.Db.Operational.CloseOpenAlerts(reviewer, pathPrefix);
+        rt.Log.Audit("ALERTS_CLOSED", $"{n} alertas revisadas por {reviewer}{(pathPrefix is null ? "" : $" (ruta {pathPrefix})")}");
         return OpResult.Done($"{n} alerta(s) marcadas como revisadas");
     }
 

@@ -159,11 +159,13 @@ public sealed class OperationalStore(SqliteDb db)
     }
 
     /// <summary>Cierra las alertas abiertas que no son archivos detectados (señuelos, persistencia, red) tras revisarlas.</summary>
-    public int CloseOpenAlerts(string reviewer)
+    /// <param name="pathPrefix">Si se indica, solo las alertas cuya ruta empieza por ese prefijo (sin distinguir mayúsculas).</param>
+    public int CloseOpenAlerts(string reviewer, string? pathPrefix = null)
     {
         using var c = db.Open();
-        using var cmd = Cmd(c, "UPDATE Incidents SET Status='Reviewed', Action=Action || ' · revisada por ' || $r WHERE Status IN ('Open','Pending')",
-            ("$r", reviewer));
+        using var cmd = Cmd(c, "UPDATE Incidents SET Status='Reviewed', Action=Action || ' · revisada por ' || $r " +
+                               "WHERE Status IN ('Open','Pending') AND ($p IS NULL OR lower(substr(Path, 1, length($p))) = lower($p))",
+            ("$r", reviewer), ("$p", pathPrefix));
         return cmd.ExecuteNonQuery();
     }
 
