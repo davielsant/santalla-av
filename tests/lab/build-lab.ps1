@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Genera el corpus de laboratorio de Santalla AV. TODAS las muestras son inofensivas:
   EICAR (estándar de prueba), un marcador simulado, scripts con patrones sospechosos que no

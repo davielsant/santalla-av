@@ -1,4 +1,4 @@
-using Santalla.Core.Models;
+﻿using Santalla.Core.Models;
 using static Santalla.Data.SqliteDb;
 
 namespace Santalla.Data;
@@ -155,6 +155,15 @@ public sealed class OperationalStore(SqliteDb db)
         using var c = db.Open();
         using var cmd = Cmd(c, "UPDATE Incidents SET Action=$a, Status=$s WHERE Sha256=$h AND Status IN ('Open','Pending')",
             ("$a", action), ("$s", status), ("$h", sha256));
+        return cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>Cierra las alertas abiertas que no son archivos detectados (señuelos, persistencia, red) tras revisarlas.</summary>
+    public int CloseOpenAlerts(string reviewer)
+    {
+        using var c = db.Open();
+        using var cmd = Cmd(c, "UPDATE Incidents SET Status='Reviewed', Action=Action || ' · revisada por ' || $r WHERE Status IN ('Open','Pending')",
+            ("$r", reviewer));
         return cmd.ExecuteNonQuery();
     }
 

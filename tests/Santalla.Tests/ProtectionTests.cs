@@ -107,12 +107,16 @@ public class ProtectionTests : IDisposable
         guard.OnChange(Path.Combine(Watched, "foto.jpg"), WatcherChangeTypes.Changed);
         Assert.Single(bus.Since(0));
 
-        // Señuelos ajenos (otra sesión de protección): crearlos o retirarlos no alerta; modificarlos sí.
-        var foreign = Path.Combine(Path.GetTempPath(), "otra-sesion", "!0000_santalla_no_borrar.pdf");
+        // Señuelos ajenos (otra sesión de protección) en carpetas protegidas: crearlos o retirarlos no alerta; modificarlos sí.
+        var foreign = Path.Combine(Watched, "otra-sesion", "!0000_santalla_no_borrar.pdf");
         guard.OnChange(foreign, WatcherChangeTypes.Created);
         guard.OnChange(foreign, WatcherChangeTypes.Deleted);
         Assert.Single(bus.Since(0));
         guard.OnChange(foreign, WatcherChangeTypes.Changed);
+        Assert.Equal(2, bus.Since(0).Count);
+
+        // Fuera de las carpetas protegidas, un archivo con nombre de señuelo no es de nadie: no abre incidentes.
+        guard.OnChange(Path.Combine(Path.GetTempPath(), "otra-carpeta", "!0000_santalla_no_borrar.pdf"), WatcherChangeTypes.Changed);
         Assert.Equal(2, bus.Since(0).Count);
     }
 

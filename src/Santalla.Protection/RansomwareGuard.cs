@@ -65,15 +65,17 @@ public sealed class RansomwareGuard(SantallaRuntime rt, EventBus bus)
     /// <summary>Recibe todos los cambios del monitor de archivos.</summary>
     public void OnChange(string path, WatcherChangeTypes type)
     {
-        // Señuelos propios: cualquier cambio alerta. Con el mismo nombre pero de otra protección (sesión de la GUI,
-        // pruebas): solo modificación o renombrado; crearlos o retirarlos es lo que hace su propietario.
-        if (_canaries.ContainsKey(path) || (Path.GetFileName(path).StartsWith(CanaryPrefix, StringComparison.OrdinalIgnoreCase)
+        // Señuelos propios: cualquier cambio alerta. Con el mismo nombre pero de otra protección (sesión de la GUI):
+        // solo modificación o renombrado, y solo dentro de las carpetas protegidas. Fuera de ellas un archivo con ese
+        // nombre no es un señuelo de nadie (p. ej. las pruebas automatizadas) y no debe abrir incidentes críticos.
+        var inUserRoots = _userRoots.Any(r => path.StartsWith(r, StringComparison.OrdinalIgnoreCase));
+        if (_canaries.ContainsKey(path) || (inUserRoots && Path.GetFileName(path).StartsWith(CanaryPrefix, StringComparison.OrdinalIgnoreCase)
                                             && type is WatcherChangeTypes.Changed or WatcherChangeTypes.Renamed))
         {
             CanaryTouched(path, type);
             return;
         }
-        if (!_userRoots.Any(r => path.StartsWith(r, StringComparison.OrdinalIgnoreCase))) return;
+        if (!inUserRoots) return;
         var now = DateTime.UtcNow;
         _recentChanges.Enqueue(now);
         while (_recentChanges.TryPeek(out var t) && now - t > TimeSpan.FromMinutes(1)) _recentChanges.TryDequeue(out _);

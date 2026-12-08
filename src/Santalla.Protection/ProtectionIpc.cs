@@ -49,7 +49,7 @@ public static class ProtectionIpc
     public static readonly HashSet<string> AdminCommands =
     [
         "quarantine.restore", "quarantine.delete", "whitelist.add", "whitelist.remove", "exclusion.add", "exclusion.remove",
-        "settings.update", "secret.set", "secret.clear", "update.apply", "update.rollback",
+        "settings.update", "secret.set", "secret.clear", "update.apply", "update.rollback", "incidents.close",
     ];
 
     public static async Task ServeAsync(ProtectionHost host, SantallaRuntime rt, CancellationToken ct, string pipeName = PipeName)
@@ -234,6 +234,8 @@ public static class ProtectionIpc
                 return From(await Operations.ApplyPackageAsync(rt, req.Path, ct));
             case "update.rollback":
                 return From(Operations.Rollback(rt));
+            case "incidents.close":
+                return From(Operations.CloseAlerts(rt, caller.Name));
             default:
                 return new Response(false, Message: "orden no válida");
         }
@@ -382,4 +384,5 @@ public sealed class ServiceBackend(string pipeName = ProtectionIpc.PipeName, boo
     public Task<OpResult> CheckUpdatesAsync() => Op(new("update.check"), Long);
     public Task<OpResult> ApplyPackageAsync(string packagePath) => Op(new("update.apply", Path: packagePath), Long);
     public Task<OpResult> RollbackAsync() => Op(new("update.rollback"), Long);
+    public Task<OpResult> CloseAlertsAsync() => Op(new("incidents.close"));
 }

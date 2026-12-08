@@ -171,6 +171,8 @@
                         <StackPanel DockPanel.Dock="Top">
                             <TextBlock Text="Historial de amenazas" Style="{StaticResource PageTitle}"/>
                             <TextBlock Style="{StaticResource PageHint}" Text="Incidentes registrados (sospechosos y maliciosos) y análisis realizados."/>
+                            <Button Content="Marcar alertas abiertas como revisadas" HorizontalAlignment="Left" Margin="0,0,0,8" Click="OnCloseAlerts"
+                                    ToolTip="Requiere administrador. Úselo tras revisar las alertas; no borra el historial."/>
                         </StackPanel>
                         <Grid>
                             <Grid.RowDefinitions><RowDefinition Height="2*"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>

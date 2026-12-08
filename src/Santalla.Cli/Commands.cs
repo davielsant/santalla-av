@@ -96,7 +96,7 @@ public sealed class Commands(SantallaRuntime rt, Protection.ISantallaBackend bac
         if (!rt.ReadOnly) await rt.Yara.EnsureCompiledAsync(ct);
         var d = rt.Dashboard();
         var vt = rt.VirusTotal.Status();
-        Console.WriteLine($"Santalla AV 0.1  ·  datos: {rt.Paths.Root}  ·  modo: {rt.Mode}  ·  perfil de uso: {rt.Settings.Licensing.Profile}");
+        Console.WriteLine($"Santalla AV {typeof(Commands).Assembly.GetName().Version?.ToString(3)}  ·  datos: {rt.Paths.Root}  ·  modo: {rt.Mode}  ·  perfil de uso: {rt.Settings.Licensing.Profile}");
         var svc = await Protection.ProtectionIpc.SendAsync(new("status"), TimeSpan.FromSeconds(2), ct);
         Console.WriteLine(svc?.Status is { Running: true } s
             ? $"Protección en tiempo real: ACTIVA ({s.Host}, {s.WatchedRoots} raíces, {s.FilesScanned:N0} analizados, {s.Threats} amenazas)"

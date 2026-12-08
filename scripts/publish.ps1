@@ -16,6 +16,7 @@ $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 
 if (Test-Path $Out) { Remove-Item $Out -Recurse -Force }
 New-Item -ItemType Directory -Force $Out | Out-Null
+$Out = (Resolve-Path $Out).Path
 
 foreach ($p in 'src\Santalla.App', 'src\Santalla.Cli', 'src\Santalla.Service') {
     & $dotnet publish (Join-Path $root $p) -c $Configuration -r win-x64 --self-contained true -o $Out -nologo -v q -p:DebugType=none `
@@ -58,4 +59,4 @@ $sums = "$Out-SHA256SUMS.txt"
 @("$((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant())  $(Split-Path $zip -Leaf)",
   "$((Get-FileHash (Join-Path $Out 'manifest.json') -Algorithm SHA256).Hash.ToLowerInvariant())  manifest.json") | Set-Content $sums -Encoding ASCII
 $size = (Get-ChildItem $Out -Recurse | Measure-Object Length -Sum).Sum / 1MB
-"Distribución $version: $Out ($([int]$size) MB, $(@($files).Count) archivos) · ZIP: $zip · hashes: $sums"
+"Distribución ${version}: $Out ($([int]$size) MB, $(@($files).Count) archivos) · ZIP: $zip · hashes: $sums"

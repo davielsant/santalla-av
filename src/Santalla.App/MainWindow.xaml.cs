@@ -503,6 +503,15 @@ public partial class MainWindow : Window
         ScanHistoryGrid.ItemsSource = Rt.Db.Operational.ScanHistory(100).Select(h => h with { Started = h.Started.ToLocalTime() }).ToList();
     }
 
+    private async void OnCloseAlerts(object sender, RoutedEventArgs e)
+    {
+        if (MessageBox.Show(this, "¿Marcar todas las alertas abiertas como revisadas? El historial se conserva.", "Historial",
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        Report(await Backend.CloseAlertsAsync(), "Historial");
+        RefreshHistory();
+        RefreshDashboard();
+    }
+
     // ================= Cuarentena =================
 
     private async void RefreshQuarantine()

@@ -1,4 +1,4 @@
-#Requires -RunAsAdministrator
+﻿#Requires -RunAsAdministrator
 <#
 .SYNOPSIS
   Instala, actualiza o repara Santalla AV.
@@ -41,7 +41,7 @@ trap {
 
 function Read-Manifest([string]$dir) {
     $m = Join-Path $dir "manifest.json"
-    if (-not (Test-Path $m)) { throw "Falta manifest.json en $dir: paquete incompleto o no generado con publish.ps1" }
+    if (-not (Test-Path $m)) { throw "Falta manifest.json en ${dir}: paquete incompleto o no generado con publish.ps1" }
     Get-Content $m -Raw | ConvertFrom-Json
 }
 
@@ -147,7 +147,7 @@ if ($Repair) {
 }
 
 if ($installed.State -eq 'Installing') { "Se detectó una instalación interrumpida: se repite completa." }
-New-Item -Force $regKey | Out-Null
+if (-not (Test-Path $regKey)) { New-Item $regKey | Out-Null }
 Set-ItemProperty $regKey -Name State -Value 'Installing'
 
 # Preparación: la versión nueva se copia y verifica antes de tocar la instalada.
