@@ -128,6 +128,11 @@ Leyenda: ✅ implementado y probado · 🧪 implementado, prueba parcial · ⏳ 
   correlación, políticas firmadas, publicación/instalación). 65 pruebas en verde.
 6. 2026-12-08: A/B limpio de ClamAV; repositorio privado en GitHub; servicio instalado en este equipo y
    corregidos 3 fallos que solo aparecían como servicio (señuelos, tubería, señuelos ajenos). 68 pruebas en verde.
+7. 2026-12-08: GUI congelada al cambiar de pestaña (68 s, reproducido) → corregido (8-17 ms); falso positivo real
+   de ClamAV en WPS Office firmado → regla de corroboración para binarios firmados; auditoría de duplicados
+   (docs/BASE_DE_DETECCION.md): 13 bases inútiles retiradas, filtro de reglas YARA con lógica idéntica. 72 pruebas en verde.
+   Nota: con el servicio instalado, la suite puede fallar de forma intermitente porque el tiempo real pone en
+   cuarentena las muestras simuladas que crean las pruebas en %TEMP%\santalla-tests.
 * 2026-12-07 — Arquitectura y documentación. Herramientas: .NET 10.0.404, YARA 4.6.0, ClamAV 1.5.5 +
   firmas oficiales. Implementación completa de Fase 1 y del módulo de inteligencia; 50 pruebas
   automatizadas en verde; laboratorio manual, pipeline real de inteligencia y medición de falsos positivos.

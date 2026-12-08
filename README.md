@@ -13,7 +13,7 @@ tiempo real llegará en la fase 2 (ver [PROJECT_STATUS.md](PROJECT_STATUS.md)).
 * Interfaz WPF (12 secciones + panel de inteligencia) y CLI `santalla`.
 
 Documentación: [arquitectura](docs/ARCHITECTURE.md) · [licencias](docs/LICENSES.md) ·
-[VirusTotal](docs/VIRUSTOTAL.md) · [fuentes de inteligencia](docs/INTEL_SOURCES.md) ·
+[VirusTotal](docs/VIRUSTOTAL.md) · [fuentes de inteligencia](docs/INTEL_SOURCES.md) · [base de detección y auditoría](docs/BASE_DE_DETECCION.md) ·
 [plan de pruebas](docs/TEST_PLAN.md).
 
 ## Requisitos de desarrollo (todos gratuitos)
