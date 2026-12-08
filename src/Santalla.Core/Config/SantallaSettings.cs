@@ -74,6 +74,7 @@ public sealed class SantallaSettings
         AbuseCh.CommercialFeedsBlocked = Blocked(FeedLicensing.AbuseChCommercial);
         VirusTotal.LicenseBlocked = Blocked(FeedLicensing.VirusTotalPublic);
         AbuseCh.ExcludedRuleLicenses = Licensing.Profile == UsageProfile.Commercial ? FeedLicensing.NotForProprietaryProducts : [];
+        Limits.ApplyProfile();
         return this;
     }
 
@@ -137,8 +138,44 @@ public sealed class ActionPolicy
     public ThreatAction OnSuspicious { get; set; } = ThreatAction.Log;
 }
 
+/// <summary>Perfiles de rendimiento (Fase B). Custom respeta los valores escritos a mano en settings.json.</summary>
+public enum PerformanceProfile
+{
+    LowImpact,
+    Balanced,
+    Intensive,
+    Custom,
+}
+
 public sealed class ScanLimits
 {
+    public PerformanceProfile Profile { get; set; } = PerformanceProfile.Balanced;
+    /// <summary>Ejecutar los motores de un lote a la vez (ClamAV y YARA esperan E/S; medido: ×4 en System32).</summary>
+    public bool ParallelEngines { get; set; } = true;
+
+    /// <summary>
+    /// Aplica el perfil. Bajo consumo: un hilo de hash, motores en serie, lotes pequeños y sin analizar archivos de más
+    /// de 64 MiB ni comprimidos anidados. Intensivo: todos los núcleos, lotes grandes, archivos de hasta 512 MiB y tres
+    /// niveles de comprimidos. La seguridad básica (todos los motores, todas las reglas) es la misma en los tres.
+    /// </summary>
+    public ScanLimits ApplyProfile()
+    {
+        var cores = Environment.ProcessorCount;
+        switch (Profile)
+        {
+            case PerformanceProfile.LowImpact:
+                (ParallelEngines, HashParallelism, BatchSize, MaxFileSizeBytes, MaxArchiveDepth) = (false, 1, 32, 64L * 1024 * 1024, 1);
+                break;
+            case PerformanceProfile.Balanced:
+                (ParallelEngines, HashParallelism, BatchSize, MaxFileSizeBytes, MaxArchiveDepth) = (true, Math.Max(1, cores / 2), 128, 256L * 1024 * 1024, 2);
+                break;
+            case PerformanceProfile.Intensive:
+                (ParallelEngines, HashParallelism, BatchSize, MaxFileSizeBytes, MaxArchiveDepth) = (true, Math.Max(1, cores), 256, 512L * 1024 * 1024, 3);
+                break;
+        }
+        return this;
+    }
+
     public long MaxFileSizeBytes { get; set; } = 256L * 1024 * 1024;
     public int MaxArchiveDepth { get; set; } = 2;
     public long MaxArchiveEntryBytes { get; set; } = 64L * 1024 * 1024;

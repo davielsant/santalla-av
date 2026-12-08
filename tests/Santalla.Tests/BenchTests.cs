@@ -34,7 +34,12 @@ public class BenchTests
         foreach (var root in roots.Where(Directory.Exists))
             files.AddRange(Directory.EnumerateFiles(root, "*", opts).Where(f => exts.Contains(Path.GetExtension(f))).Take(max / roots.Length));
 
-        using var env = new TestEnv();
+        // SANTALLA_BENCH_CLAMAV=1 usa el clamd ya en marcha (el del servicio) para medir el coste real de ClamAV.
+        var clam = Environment.GetEnvironmentVariable("SANTALLA_BENCH_CLAMAV") == "1";
+        // SANTALLA_BENCH_PROFILE=LowImpact|Balanced|Intensive para comparar perfiles de rendimiento.
+        var profile = Enum.TryParse<Core.Config.PerformanceProfile>(Environment.GetEnvironmentVariable("SANTALLA_BENCH_PROFILE"), out var p)
+            ? p : Core.Config.PerformanceProfile.Balanced;
+        using var env = new TestEnv(s => { s.ClamAv.Enabled = clam; s.Limits.Profile = profile; });
         using var rt = env.Runtime();
         var results = new List<ScanResult>();
         var sw = Stopwatch.StartNew();
@@ -48,7 +53,7 @@ public class BenchTests
         var ruleHits = top.SelectMany(r => r.Assessment.Findings.Where(f => f.Weight > 0).Select(f => f.RuleId)).GroupBy(x => x)
             .OrderByDescending(g => g.Count()).Select(g => $"  {g.Key,-34} {g.Count(),6}");
         var sb = new StringBuilder();
-        sb.AppendLine($"Raíces: {string.Join("; ", roots)}");
+        sb.AppendLine($"Raíces: {string.Join("; ", roots)} · ClamAV: {(clam ? "sí" : "no")} · perfil {profile}");
         sb.AppendLine($"Banco de falsos positivos {DateTime.Now:yyyy-MM-dd HH:mm} · lógica {ScanOrchestrator.LogicVersion}");
         sb.AppendLine($"Archivos: {top.Count} en {sw.Elapsed.TotalSeconds:F0} s ({top.Count / Math.Max(1, sw.Elapsed.TotalSeconds):F0}/s) · errores {summary.Errors}");
         foreach (var g in top.GroupBy(r => r.Assessment.Verdict).OrderBy(g => g.Key))

@@ -191,21 +191,38 @@ public sealed class ScanOrchestrator
 
             var findings = all.ToDictionary(t => t, _ => new List<Finding>());
             foreach (var (t, list) in containerFindings) findings[t].AddRange(list);
-            foreach (var engine in _engines)
+            // Los motores son independientes: se ejecutan a la vez sobre el lote. ClamAV (TCP) y YARA (subproceso) pasan
+            // la mayor parte del tiempo esperando, así que el coste del lote se acerca al del motor más lento y no a la suma.
+            async Task<(IDetectionEngine, IReadOnlyDictionary<ScanTarget, IReadOnlyList<Finding>>?, Exception?, long)> Run(IDetectionEngine engine)
             {
-                if (!engine.IsAvailable) continue;
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 try
                 {
-                    var r = await engine.AnalyzeAsync(all, ct);
-                    foreach (var (t, list) in r) findings[t].AddRange(list);
+                    var r = await engine.AnalyzeAsync(all, ct).ConfigureAwait(false);
+                    return (engine, r, (Exception?)null, sw.ElapsedMilliseconds);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    _log.Error($"Motor {engine.Name} falló en un lote", ex);
-                    foreach (var t in all) findings[t].Add(PerFileEngine.Incomplete(engine.Name, ex.Message));
+                    return (engine, (IReadOnlyDictionary<ScanTarget, IReadOnlyList<Finding>>?)null, ex, sw.ElapsedMilliseconds);
                 }
-                _engineMs.AddOrUpdate(engine.Name, sw.ElapsedMilliseconds, (_, v) => v + sw.ElapsedMilliseconds);
+            }
+            var available = _engines.Where(e => e.IsAvailable).ToList();
+            (IDetectionEngine, IReadOnlyDictionary<ScanTarget, IReadOnlyList<Finding>>?, Exception?, long)[] runs;
+            if (_settings.Limits.ParallelEngines) runs = await Task.WhenAll(available.Select(Run));
+            else
+            {
+                runs = new (IDetectionEngine, IReadOnlyDictionary<ScanTarget, IReadOnlyList<Finding>>?, Exception?, long)[available.Count];
+                for (var i = 0; i < available.Count; i++) runs[i] = await Run(available[i]);
+            }
+            foreach (var (engine, r, error, ms) in runs)
+            {
+                if (r is not null) foreach (var (t, list) in r) findings[t].AddRange(list);
+                else
+                {
+                    _log.Error($"Motor {engine.Name} falló en un lote", error);
+                    foreach (var t in all) findings[t].Add(PerFileEngine.Incomplete(engine.Name, error!.Message));
+                }
+                _engineMs.AddOrUpdate(engine.Name, ms, (_, v) => v + ms);
             }
 
             // Miembros más profundos primero: su veredicto se propaga al contenedor.
