@@ -1,4 +1,4 @@
-# PROJECT_STATUS — Santalla AV
+﻿# PROJECT_STATUS — Santalla AV
 
 Última actualización: 2026-12-07 · Versión 0.1.0 · Fase actual: **1–3 implementadas, 4 parcial**
 
@@ -76,7 +76,7 @@ Leyenda: ✅ implementado y probado · 🧪 implementado, prueba parcial · ⏳ 
 | Manipulación de seguridad (Defender, UAC, cortafuegos, bases propias) — solo alerta | 🧪 | sin prueba automatizada (requiere cambiar el registro real) |
 | Ransomware: señuelos + tasa de cambios + Restart Manager | ✅ | `ProtectionTests` |
 | Conexiones a C2 conocidos (Feodo/ThreatFox) con PID | 🧪 | tabla TCP probada; sin C2 real |
-| Servicio Windows `SantallaAV` + IPC con GUI/CLI | 🧪 | IPC probado; **instalación real no ejecutada** (requiere administrador) |
+| Servicio Windows `SantallaAV` + IPC con GUI/CLI | ✅ | Instalado en este equipo (2026-12-08): LocalSystem, inicio automático, clamd, 9 señuelos, C:\ y D:\ vigilados; reinicio del equipo no probado |
 | Actualizaciones automáticas (planificador de fuentes) | ✅ | `FeedTests`, ejecución real |
 | GUI: página de tiempo real, eventos, notificaciones, totales de firmas | 🧪 | compila; sin prueba de interfaz automatizada |
 
@@ -95,7 +95,7 @@ Leyenda: ✅ implementado y probado · 🧪 implementado, prueba parcial · ⏳ 
 | Tarea | Estado | Evidencia |
 |---|---|---|
 | Distribución autocontenida (`scripts/publish.ps1`) | ✅ | 318 MB; `santalla status` funciona sin SDK |
-| Instalador/desinstalador del servicio (`scripts/install.ps1`, `uninstall.ps1`) | ⏳ | escrito; **no ejecutado** (requiere administrador y tu confirmación) |
+| Instalador/desinstalador del servicio (`scripts/install.ps1`, `uninstall.ps1`) | 🧪 | instalador ejecutado y reinstalado con éxito; desinstalador no ejecutado |
 | Políticas firmadas en paquetes (administración centralizada opcional) | ✅ | `UpdateTests.Signed_policy…` |
 | Minifiltro firmado | ❌ | evaluado en docs/MINIFILTER.md: requiere certificado EV (de pago) |
 | Firma de código de los ejecutables | ❌ | requiere certificado (de pago) |
@@ -126,6 +126,8 @@ Leyenda: ✅ implementado y probado · 🧪 implementado, prueba parcial · ⏳ 
 * 2026-12-07 (tarde) — Modelo por equipo para VT/abuse.ch; fuentes SaneSecurity, R-fx, VirusShare,
   LOLDrivers, YARA-Forge; Fases 2, 3 y 4 (servicio, monitores, enriquecimiento, generador de reglas,
   correlación, políticas firmadas, publicación/instalación). 65 pruebas en verde.
+6. 2026-12-08: A/B limpio de ClamAV; repositorio privado en GitHub; servicio instalado en este equipo y
+   corregidos 3 fallos que solo aparecían como servicio (señuelos, tubería, señuelos ajenos). 68 pruebas en verde.
 * 2026-12-07 — Arquitectura y documentación. Herramientas: .NET 10.0.404, YARA 4.6.0, ClamAV 1.5.5 +
   firmas oficiales. Implementación completa de Fase 1 y del módulo de inteligencia; 50 pruebas
   automatizadas en verde; laboratorio manual, pipeline real de inteligencia y medición de falsos positivos.
