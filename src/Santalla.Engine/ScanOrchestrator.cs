@@ -143,7 +143,7 @@ public sealed class ScanOrchestrator
     }
 
     /// <summary>Versión de la lógica de análisis/puntuación. Incrementar al cambiar cómo se interpretan los hallazgos.</summary>
-    public const string LogicVersion = "4";
+    public const string LogicVersion = "5";
 
     /// <summary>Clave de caché: si cambia cualquier firma, regla, motor o la lógica, los veredictos en caché se invalidan.</summary>
     public string ContentVersion() =>

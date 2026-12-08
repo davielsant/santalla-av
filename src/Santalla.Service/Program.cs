@@ -21,9 +21,12 @@ public sealed class ProtectionWorker(IHostApplicationLifetime lifetime) : Backgr
         host.Events.Published += e => Console.WriteLine($"{e.At.ToLocalTime():HH:mm:ss} [{e.Severity}] {e.Title} {e.Path}");
         try
         {
+            // El canal se abre antes de arrancar los monitores: cargar las firmas de clamd tarda de 20 s a varios minutos
+            // y durante ese tiempo la GUI y la CLI deben poder consultar el estado (Running=false) y pedir operaciones.
+            var ipc = ProtectionIpc.ServeAsync(host, rt, stoppingToken);
             await host.StartAsync(stoppingToken);
             Console.WriteLine($"Santalla AV: protección activa ({rt.Paths.Root}). Ctrl+C para detener.");
-            await ProtectionIpc.ServeAsync(host, rt, stoppingToken);
+            await ipc;
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)

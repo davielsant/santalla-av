@@ -108,6 +108,12 @@ public sealed class ScoringPolicy
     public int HeuristicCap { get; set; } = 60;
     public int ClamAvWeight { get; set; } = 90;
     public int ClamAvPuaWeight { get; set; } = 45;
+    /// <summary>
+    /// Firmas no oficiales (SaneSecurity, R-fx y bases de terceros): solas dejan el archivo en Sospechoso; necesitan
+    /// otra evidencia para llegar a Malicioso. Medido en uso real: falsos positivos de Porcupine.Phishing sobre un ZIP
+    /// propio y de una firma de webshell PHP de R-fx sobre un paquete de reglas WAF.
+    /// </summary>
+    public int ClamAvUnofficialWeight { get; set; } = 60;
     public int TrustedSignatureBonus { get; set; } = -30;
     public int ReputationCleanBonus { get; set; } = -25;
 

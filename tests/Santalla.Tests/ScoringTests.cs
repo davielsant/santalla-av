@@ -116,6 +116,18 @@ public class ScoringTests : IDisposable
     }
 
     [Fact]
+    public void Unofficial_clamav_signature_alone_is_suspicious_and_needs_corroboration()
+    {
+        static Finding Unofficial() => new()
+        {
+            Engine = "ClamAV", Category = FindingCategory.ClamAv, RuleId = "clamav:Porcupine.Phishing.52077.UNOFFICIAL",
+            Weight = 90, Confidence = 0.95, ThreatName = "Porcupine.Phishing.52077.UNOFFICIAL",
+        };
+        Assert.Equal(Verdict.Suspicious, Scorer.Score(Exe(), [Unofficial()], null).Verdict);
+        Assert.Equal(Verdict.Malicious, Scorer.Score(Exe(), [Unofficial(), F(FindingCategory.Yara, 70, "YARA", "Familia.X", 0.9)], null).Verdict);
+    }
+
+    [Fact]
     public void Valid_signature_reduces_weak_heuristics_and_counts_as_trust()
     {
         var findings = new[] { F(FindingCategory.Heuristic, 20), F(FindingCategory.DigitalSignature, -30, threat: null) };

@@ -1,4 +1,4 @@
-using Santalla.Core.Abstractions;
+﻿using Santalla.Core.Abstractions;
 using Santalla.Core.Config;
 using Santalla.Core.Models;
 
@@ -110,7 +110,9 @@ public sealed class RiskScorer(ScoringPolicy policy) : IRiskScorer
     {
         FindingCategory.ClamAv => f with
         {
-            Weight = f.RuleId.StartsWith("clamav:PUA.", StringComparison.OrdinalIgnoreCase) ? policy.ClamAvPuaWeight : policy.ClamAvWeight,
+            Weight = f.RuleId.StartsWith("clamav:PUA.", StringComparison.OrdinalIgnoreCase) ? policy.ClamAvPuaWeight
+                : f.RuleId.EndsWith(".UNOFFICIAL", StringComparison.OrdinalIgnoreCase) ? policy.ClamAvUnofficialWeight
+                : policy.ClamAvWeight,
         },
         FindingCategory.DigitalSignature when f.Weight < 0 => f with { Weight = policy.TrustedSignatureBonus },
         _ => f,
