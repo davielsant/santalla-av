@@ -2,6 +2,48 @@
 
 Solo se anotan resultados ejecutados de verdad. Lo no medido se marca como tal.
 
+## v0.3.0 — Fase B: motor de detección (2026-12-08)
+
+### Pruebas automatizadas
+**105/105** en verde. Nuevas pruebas:
+* `DeobfuscationTests`: Base64, `-EncodedCommand`, `[char]`, `Chr`, `fromCharCode`, `-f`, variables de batch, texto invertido y límites.
+* `DocumentTests`: OOXML, ejemplo MS-OVBA de la especificación, VBA, RTF Equation, PDF con JavaScript en un flujo FlateDecode, OneNote y HTML smuggling.
+* `TechniqueRuleTests`.
+* `EngineTests`: síntomas de empaquetado, punto de entrada no ejecutable e instaladores.
+* `ScoringTests`: gravedad, acción y familias de evidencia; estadísticas por fuente.
+
+Las muestras son sintéticas e inofensivas. El documento con el patrón Follina se prueba en memoria, porque Microsoft Defender lo elimina en cuanto se escribe en disco.
+
+### Banco de falsos positivos (`SANTALLA_BENCH=1`)
+Motor completo salvo la reputación en línea; ClamAV solo donde se indica. Los informes están en `.lab\bench\`.
+
+| Corpus | Archivos | Sospechosos | Maliciosos | Notas |
+|---|---:|---:|---:|---|
+| System32 + Program Files (antes de B1) | 3 994 | 17 | **1** | 16 de Total Commander (UPX) y 1 script de Node.js |
+| Mismo corpus tras B1 (síntomas de empaquetado = 1 evidencia) | 3 994 | 1 | 0 | `nodejs\install_tools.bat`: descarga y ejecución real (Chocolatey) |
+| Descargas + System32 + SysWOW64 + Program Files (x86 y x64), tras B4 | 6 467 | 2 | **0** | El anterior y `cygwin1.dll` (W+X + API de hollowing, que Cygwin usa para `fork()`) |
+| Scripts: node_modules de npm + proyectos Node/Python del usuario | 3 216 | 0 | 0 | |
+| Documentos y Descargas del usuario + Program Files | 2 076 | 2 | 0 | Analizador de documentos: 0 hallazgos falsos |
+
+Hallazgo durante el banco:
+* La primera versión de la regla de Cobalt Strike coincidió con dos DLL firmadas de Microsoft (OneDrive, WSL).
+* La regla de corroboración para binarios firmados las dejó en Sospechoso.
+* Se amplió el patrón a tres ajustes de configuración y bajó a 0 coincidencias.
+
+### Rendimiento (1 500 archivos de System32, ClamAV real del servicio, mismos veredictos)
+
+| Configuración | Tiempo | Archivos/s |
+|---|---:|---:|
+| Secuencial, caché de disco fría (primera medición) | 225 s | 7 |
+| Perfil bajo consumo (motores en serie, 1 hilo), caché caliente | 72 s | 21 |
+| Perfil equilibrado (motores en paralelo) | 48 s | 31 |
+| Perfil intensivo | 45 s | 34 |
+
+**No medido:**
+* La tasa de detección sobre malware real (requiere una VM aislada).
+* La RAM y la CPU por perfil.
+* El impacto en el arranque y en las aplicaciones.
+
 ## v0.2.0 — Fase A (2026-12-08)
 
 ### Compilación y pruebas automatizadas

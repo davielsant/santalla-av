@@ -260,6 +260,27 @@ con DPAPI de equipo en `secrets\`, cuya ACL solo permite el acceso a SYSTEM y a 
   * Al arrancar también se ejecuta `PRAGMA quick_check` de las bases.
 * **Perfil de uso** (`licensing.profile`): `Commercial` o `PersonalResearch`. Decide qué fuentes de terceros pueden activarse (`FeedLicensing`, ver `COMMERCIAL_FEEDS.md`).
 
+## 9d. Motor de detección multicapa (Fase B, v0.3.0)
+
+```
+ archivo ─► hash/lista blanca/caché ─► motores EN PARALELO sobre el lote ───────────────────────────────┐
+             HashSignature · HashSet · YARA (propias + aprobadas) · ClamAV (si el perfil lo permite)     │
+             Heuristic.PE (PeFile + PackerDetector) · Heuristic.Script (+ ScriptDeobfuscator)           │
+             Heuristic.Document (OOXML/OLE/VBA, RTF, PDF, LNK, OneNote, HTML) · Authenticode           │
+                                                                                                         ▼
+ RiskScorer: familias de evidencia (hash, firma, regla YARA, heurística, reputación) ─► puntuación, veredicto,
+             gravedad, acción recomendada · heurística con tope (60) · corroboración para firmados ·
+             firmas .UNOFFICIAL solas = Sospechoso · reglas YARA "category=heuristic" en el bloque heurístico
+```
+
+* **Correlación dentro del motor PE**:
+  * Los síntomas inherentes al empaquetado (W+X, secciones virtuales, entropía, pocas importaciones, TLS…) cuentan como una sola evidencia (`pe.packing_symptoms`, máx. 25) y se descartan si el empaquetador está identificado.
+  * Las capacidades deducidas de importaciones cuentan como una sola evidencia (`pe.capabilities`, máx. 30).
+* **Límites**:
+  * Documentos: 64 MiB, 2 000 entradas ZIP, 20 MiB por entrada, 64 MiB descomprimidos por PDF.
+  * Desofuscación: profundidad 3, 32 capas, 2 MiB por capa, 400 ms por expresión regular.
+* **Perfiles** (`limits.profile`): `LowImpact`, `Balanced` y `Intensive`. Cambian el paralelismo, el tamaño de lote, el tamaño máximo de archivo y la profundidad de comprimidos, nunca las reglas activas.
+
 ## 10. Limitaciones conocidas del enfoque de fase 1–2
 
 * Sin minifiltro no se puede bloquear un archivo *antes* de que se abra; el monitor de

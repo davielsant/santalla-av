@@ -6,9 +6,10 @@ Antivirus modular para **Windows 11 y Windows 10 x64** (C#/.NET 10, SQLite, YARA
 * Protección en tiempo real como servicio de Windows.
 * Modelo de seguridad en el que **solo el servicio modifica los datos protegidos**.
 
-> **Estado (2026-12-08, v0.2.0):** fases 1–3 implementadas; proyecto de evolución V2 en curso.
+> **Estado (2026-12-08, v0.3.0):** fases 1–3 implementadas; proyecto de evolución V2 en curso.
+> * **Fase B completada:** motor de detección multicapa. Banco de falsos positivos: **0 maliciosos y 2 sospechosos en 6 467 archivos legítimos** ([resultados](docs/TEST_RESULTS.md)).
 > * **Fase A completada:** auditoría integral, corrección de una escalada local a SYSTEM, permisos de ProgramData, IPC autenticada, perfil de licencias comercial, instalador con verificación y rollback.
-> * **87/87 pruebas automatizadas en verde.** Versión 0.2.0 instalada y verificada en el equipo de desarrollo.
+> * **105/105 pruebas automatizadas en verde.**
 > * Detalle: [PROJECT_STATUS.md](PROJECT_STATUS.md) · [auditoría](docs/AUDIT_V2.md) · [resultados](docs/TEST_RESULTS.md).
 
 Santalla AV es una **capa complementaria**: convive con Microsoft Defender (nunca lo desactiva) y no pretende
@@ -24,7 +25,8 @@ sustituirlo. Ver la comparativa honesta en [docs/BASE_DE_DETECCION.md](docs/BASE
 | 3 — Inteligencia avanzada | Autoenriquecimiento, generador asistido de reglas YARA, gestión de IOC, correlación | ✅ implementada (parte sin prueba real: falta clave VT) |
 | 4 — Producto | Distribución autocontenida, instalador, políticas firmadas | 🧪 parcial — minifiltro de kernel y firma de código requieren certificados de pago |
 | V2-A — Auditoría y seguridad | ACL, servicio como único escritor, IPC autenticada, binarios confiables, instalador con manifiesto/rollback/reparación, licencias de fuentes | ✅ |
-| V2-B…F | Motor de detección, ETW/AMSI/memoria, ML local, protección de herramientas de IA, producto final | ⏳ |
+| V2-B — Motor de detección | PE avanzado, empaquetadores, desofuscación de scripts, documentos, YARA propias, correlación, perfiles de rendimiento | ✅ |
+| V2-C…F | ETW/AMSI/memoria, ML local, protección de herramientas de IA, producto final | ⏳ |
 
 ## Qué contiene la base de detección
 
@@ -49,6 +51,18 @@ El número de firmas **no** es un indicador de calidad. Los 43,3 M de VirusShare
 avisos de base discontinuada o publicidad). La redundancia restante es mínima: 312 firmas de contenido repetidas
 de 3,1 M (0,01 %) y 12 reglas YARA con lógica idéntica, que el Manager ya descarta. Inventario completo, origen,
 efectividad y comparativa con otros antivirus: **[docs/BASE_DE_DETECCION.md](docs/BASE_DE_DETECCION.md)**.
+
+## Motor propio (v0.3)
+
+| Capa | Qué analiza |
+|---|---|
+| Estructura PE | Secciones, punto de entrada, TLS, exportaciones (ReflectiveLoader), importaciones (inyección, hollowing, LSASS), overlay, checksum, drivers sin firma. Identifica compresores, protectores e instaladores |
+| Scripts | PowerShell, JS/JScript, VBS, batch, HTA, Python y LNK. Desofuscación estática por capas: Base64, `-EncodedCommand`, `[char]`, `Chr()`, `fromCharCode`, `-f`, variables de batch, texto invertido |
+| Documentos | Macros VBA (descompresión MS-OVBA propia) y XLM, plantillas remotas, Follina, DDE, RTF/Equation Editor, PDF (JavaScript, /Launch, FlateDecode), OneNote, HTML smuggling |
+| YARA propias | Cobalt Strike, shellcode block_api, ransomware que impide la recuperación, ladrones de credenciales y monederos, webshells, shells inversas |
+| Correlación | Las evidencias de una misma familia no se suman como si fueran independientes. Cada veredicto incluye gravedad, acción recomendada y familias de evidencia |
+
+Perfiles de rendimiento: bajo consumo, equilibrado (por defecto) e intensivo (`limits.profile`). `santalla stats` muestra las detecciones y los falsos positivos por fuente.
 
 ## Cómo decide
 

@@ -1,6 +1,6 @@
 ﻿# PROJECT_STATUS — Santalla AV
 
-Última actualización: 2026-12-08 · Versión **0.2.0** · Proyecto de evolución V2: **Fase A completada** (auditoría y seguridad) · siguiente: Fase B (motor de detección) · 87 pruebas en verde · servicio 0.2.0 instalado y verificado
+Última actualización: 2026-12-08 · Versión **0.3.0** · Proyecto de evolución V2: **Fases A y B completadas** · siguiente: Fase C (ETW, AMSI, memoria) · 105 pruebas en verde
 
 Documentos del proyecto V2:
 * [docs/AUDIT_V2.md](docs/AUDIT_V2.md): auditoría y seguimiento de hallazgos.
@@ -14,11 +14,27 @@ Documentos del proyecto V2:
 | Fase | Contenido | Estado |
 |---|---|---|
 | A — Auditoría y seguridad | Auditoría integral; ACL de ProgramData; servicio como único escritor; IPC autenticada; binarios confiables; instalador con actualización, reparación y rollback; integridad; perfil de licencias | ✅ (desinstalación sin ejecutar en real) |
-| B — Motor de detección | PE avanzado, empaquetadores, scripts, patrones genéricos, YARA, optimización de ClamAV, correlación | ⏳ |
+| B — Motor de detección | PE avanzado, empaquetadores, scripts, documentos, YARA propias, correlación de evidencias, perfiles de rendimiento | ✅ (sin desempaquetado de capas internas; ver detalle) |
 | C — Protección moderna | ETW, AMSI, memoria, inyección, ransomware, persistencia | ⏳ |
 | D — ML local | ML.NET, características, modelos, evaluación de FP | ⏳ |
 | E — Protección IA | MCP, agentes, plugins, modelos, prompt injection, cadena de suministro | ⏳ |
 | F — Producto | Instalador final, licencias offline, interfaz, documentación comercial, paquete | ⏳ |
+
+## Fase B — detalle
+
+| Tarea | Estado | Evidencia |
+|---|---|---|
+| PE: exportaciones, TLS, Rich, checksum, recursos, coherencia de tamaños; 28 comprobaciones | ✅ | `EngineTests`; banco |
+| Identificación de compresores, protectores, instaladores y empaquetadores de intérprete | ✅ | `Packer_detector_…` |
+| Correlación: síntomas de empaquetado y capacidades por importaciones cuentan como una sola evidencia | ✅ | Banco: de 18 a 2 falsos positivos (0 maliciosos) en ≈ 6 500 archivos |
+| Desempaquetado estático de capas internas (UPX, etc.) | ⏳ | No implementado: ClamAV desempaqueta UPX internamente; un desempaquetador propio queda para más adelante |
+| Scripts: desofuscador (Base64, códigos de carácter, -f, batch, invertidos), 16 reglas nuevas, Python | ✅ | `DeobfuscationTests`; 0 FP en 3 216 scripts |
+| Documentos: VBA (MS-OVBA), XLM, plantilla remota, Follina, DDE, RTF Equation, PDF (FlateDecode), LNK, OneNote, HTML smuggling | ✅ | `DocumentTests`; 0 FP en documentos reales |
+| Reglas YARA propias de técnicas y familias (6) validadas contra el banco | ✅ | `TechniqueRuleTests`; 0 coincidencias en 6 467 archivos legítimos |
+| Evidencias: gravedad, acción recomendada, familias independientes, fecha; estadísticas por fuente (`santalla stats`) | ✅ | `ScoringTests` |
+| Firmas ClamAV no oficiales solas = Sospechoso | ✅ | Falsos positivos reales de Porcupine y R-fx |
+| Motores en paralelo y perfiles de rendimiento | ✅ | 1 500 archivos de System32: 72 / 48 / 45 s |
+| Tasa de detección con malware real | ⏳ | Requiere VM aislada (Fase de laboratorio); nunca en este equipo |
 
 ## Fase A — detalle
 
@@ -154,6 +170,11 @@ Leyenda: ✅ implementado y probado · 🧪 implementado, prueba parcial · ⏳ 
 10. ZIP cifrados no se inspeccionan; RAR/7z solo vía ClamAV. Rutas no ASCII en YARA sin probar.
 
 ## Registro de cambios
+
+* 2026-12-08 (v0.3.0, Fase B) — Motor de detección multicapa: PE avanzado, identificación de empaquetadores,
+  desofuscación de scripts, analizador de documentos, 6 reglas YARA propias, correlación de evidencias (síntomas de
+  empaquetado y capacidades = una evidencia), gravedad y acción recomendada, estadísticas por fuente, motores en
+  paralelo y perfiles de rendimiento. Banco de falsos positivos: 0 maliciosos en ≈ 6 500 archivos legítimos.
 
 * 2026-12-08 (v0.2.0, Fase A del proyecto V2) — Auditoría integral (docs/AUDIT_V2.md); corregida una escalada local
   a SYSTEM (settings.json escribible + binDirectory); ACL de ProgramData; modo cliente de solo lectura e IPC
