@@ -39,6 +39,7 @@ try
         "intel" => await new IntelCommands(rt, cli, cts.Token).RunAsync(),
         "update" => await cmds.UpdateAsync(),
         "history" => cmds.History(),
+        "verify" => cmds.Verify(),
         "incidents" => cmds.Incidents(),
         "yara" => await cmds.YaraAsync(),
         _ => Commands.Unknown(command),

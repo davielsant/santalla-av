@@ -25,6 +25,7 @@ public sealed class Commands(SantallaRuntime rt, Protection.ISantallaBackend bac
           scan [rutas…] [--quick|--full]       Analiza (por defecto: análisis rápido)
                [--no-reputation] [--quarantine] [--json] [--all]
           history | incidents                  Historial de análisis / incidentes
+          verify                               Integridad del programa (manifest.json) y de las bases
           yara check                           Compila el conjunto YARA activo
 
         Cuarentena y listas
@@ -510,6 +511,17 @@ public sealed class Commands(SantallaRuntime rt, Protection.ISantallaBackend bac
                     Console.WriteLine($"  {h.At.ToLocalTime():g}  {h.Kind,-8} {h.From} → {h.To}  {h.Result}  {h.Details}");
                 return 0;
         }
+    }
+
+    /// <summary>Integridad del programa (manifest.json) y de las bases.</summary>
+    public int Verify()
+    {
+        var m = Integrity.ReadManifest(AppContext.BaseDirectory);
+        Console.WriteLine(m is null ? "Sin manifest.json (compilación de desarrollo): solo se comprueban las bases." : $"Programa {m.Product} {m.Version}: {m.Files.Count} archivos en el manifiesto");
+        var problems = Integrity.Check(rt);
+        foreach (var p in problems) Console.WriteLine("  ✘ " + p);
+        Console.WriteLine(problems.Count == 0 ? "Integridad correcta." : $"{problems.Count} problema(s) de integridad. Repare con install.ps1 -Repair.");
+        return problems.Count == 0 ? 0 : 4;
     }
 
     public int History()

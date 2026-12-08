@@ -1,4 +1,4 @@
-using Santalla.Core.Models;
+﻿using Santalla.Core.Models;
 using Santalla.Host;
 
 namespace Santalla.Protection;
@@ -81,6 +81,32 @@ public sealed class ProtectionHost : IAsyncDisposable
             foreach (var (feed, r) in results.Where(r => !r.Result.Ok))
                 Events.Publish(new ProtectionEvent { Kind = EventKind.Update, Severity = EventSeverity.Warning, Title = $"Error al actualizar {feed}", Detail = r.Message });
             _enrichment.Process();
+        }, token));
+        // Supervisión de motores: si clamd muere (falta de memoria, actualización fallida) se vuelve a arrancar.
+        if (_rt.Settings.ClamAv.Enabled && _rt.ClamAvManager.IsInstalled)
+            _loops.Add(LoopAsync("motores", TimeSpan.FromMinutes(2), async () =>
+            {
+                _rt.ClamAv.Probe(force: true);
+                if (_rt.ClamAv.IsAvailable) return;
+                var ok = await _rt.ClamAvManager.EnsureDaemonAsync(_rt.ClamAv.Client, token);
+                _rt.ClamAv.Probe(force: true);
+                Events.Publish(new ProtectionEvent
+                {
+                    Kind = EventKind.Health, Severity = EventSeverity.Warning,
+                    Title = ok ? "clamd no respondía y se ha reiniciado" : "clamd no responde: ClamAV no participa en el análisis",
+                });
+            }, token));
+        // Integridad (una vez por arranque, en segundo plano): programa frente al manifiesto y bases SQLite.
+        _loops.Add(Task.Run(() =>
+        {
+            var problems = Host.Integrity.Check(_rt);
+            if (problems.Count == 0) { _rt.Log.Info("Integridad: programa y bases verificados"); return; }
+            _rt.Log.Audit("INTEGRITY_FAILED", string.Join(" | ", problems.Take(20)));
+            Events.Publish(new ProtectionEvent
+            {
+                Kind = EventKind.Health, Severity = EventSeverity.Critical, Title = "Comprobación de integridad fallida",
+                Detail = Core.Validation.Clip(string.Join(" · ", problems), 600),
+            });
         }, token));
         _rt.Log.Audit("PROTECTION_START", $"host={_hostName} raíces={_files.WatchedRoots} procesos={_processes?.Mode ?? "no"}");
         Events.Publish(new ProtectionEvent { Kind = EventKind.Health, Severity = EventSeverity.Info, Title = "Protección en tiempo real activada", Detail = string.Join(" · ", _warnings) });

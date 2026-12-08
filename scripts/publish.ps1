@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Genera la distribución de Santalla AV (autocontenida, win-x64) en dist\SantallaAV y un ZIP.
   Incluye GUI, CLI, servicio, reglas propias, binarios de YARA y ClamAV (sin bases: cada equipo las descarga)
@@ -18,7 +18,8 @@ if (Test-Path $Out) { Remove-Item $Out -Recurse -Force }
 New-Item -ItemType Directory -Force $Out | Out-Null
 
 foreach ($p in 'src\Santalla.App', 'src\Santalla.Cli', 'src\Santalla.Service') {
-    & $dotnet publish (Join-Path $root $p) -c $Configuration -r win-x64 --self-contained true -o $Out -nologo -v q -p:DebugType=none
+    & $dotnet publish (Join-Path $root $p) -c $Configuration -r win-x64 --self-contained true -o $Out -nologo -v q -p:DebugType=none `
+        -p:ContinuousIntegrationBuild=true
     if ($LASTEXITCODE -ne 0) { throw "Falló la publicación de $p" }
 }
 
@@ -37,9 +38,24 @@ Copy-Item (Join-Path $root "docs\LICENSES.md") $lic
 Set-Content (Join-Path $lic "YARA-NOTICE.txt") "YARA (c) VirusTotal - BSD 3-Clause License. https://github.com/VirusTotal/yara/blob/master/COPYING"
 Set-Content (Join-Path $lic "ClamAV-NOTICE.txt") "ClamAV (c) Cisco Systems - GNU GPL v2. Código fuente: https://github.com/Cisco-Talos/clamav . Se distribuye sin modificar y se ejecuta como proceso independiente."
 Copy-Item (Join-Path $PSScriptRoot "install.ps1"), (Join-Path $PSScriptRoot "uninstall.ps1") $Out
+Copy-Item (Join-Path $root "docs\COMMERCIAL_FEEDS.md") $lic
+
+# Manifiesto de integridad: SHA-256 de cada archivo. El instalador lo verifica antes y después de copiar, la reparación
+# lo usa para detectar archivos alterados y el servicio lo comprueba al arrancar. No es una firma de editor: ver
+# docs/COMMERCIALIZATION.md (firma de código).
+$version = ([xml](Get-Content (Join-Path $root "Directory.Build.props"))).Project.PropertyGroup.Version
+$files = Get-ChildItem $Out -Recurse -File | Where-Object Name -ne 'manifest.json' | ForEach-Object {
+    [ordered]@{ path = $_.FullName.Substring($Out.Length + 1); sha256 = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(); size = $_.Length }
+}
+[ordered]@{ product = "Santalla AV"; version = $version; files = @($files) } | ConvertTo-Json -Depth 4 |
+    Set-Content (Join-Path $Out "manifest.json") -Encoding UTF8
 
 $zip = "$Out.zip"
 if (Test-Path $zip) { Remove-Item $zip }
 Compress-Archive -Path (Join-Path $Out "*") -DestinationPath $zip
+# Hashes publicables (para comprobar la descarga sin certificado de editor).
+$sums = "$Out-SHA256SUMS.txt"
+@("$((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant())  $(Split-Path $zip -Leaf)",
+  "$((Get-FileHash (Join-Path $Out 'manifest.json') -Algorithm SHA256).Hash.ToLowerInvariant())  manifest.json") | Set-Content $sums -Encoding ASCII
 $size = (Get-ChildItem $Out -Recurse | Measure-Object Length -Sum).Sum / 1MB
-"Distribución: $Out ($([int]$size) MB) · ZIP: $zip"
+"Distribución $version: $Out ($([int]$size) MB, $(@($files).Count) archivos) · ZIP: $zip · hashes: $sums"

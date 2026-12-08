@@ -7,7 +7,9 @@
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <Company>Santalla AV</Company>
     <Product>Santalla AV</Product>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
+    <!-- Compilaciones reproducibles: rutas normalizadas y salida determinista (publish usa ContinuousIntegrationBuild). -->
+    <Deterministic>true</Deterministic>
     <InvariantGlobalization>false</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>
