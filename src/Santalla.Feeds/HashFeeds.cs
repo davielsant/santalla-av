@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Santalla.Core;
 using Santalla.Core.Abstractions;
 using Santalla.Core.Config;
@@ -20,7 +20,7 @@ public sealed class VirusShareFeed(FeedSettings settings, SantallaPaths paths, H
     private const int MergeEvery = 64;
 
     public string Name => "VirusShare";
-    public bool Enabled => settings.VirusShareEnabled;
+    public bool Enabled => settings.VirusShareEnabled && !settings.VirusShareBlocked;
     public TimeSpan Interval => TimeSpan.FromHours(Math.Max(1, settings.VirusShareIntervalHours));
 
     private string StateFile => Path.Combine(paths.Feeds, "virusshare.json");
@@ -109,7 +109,7 @@ public sealed class LolDriversFeed(FeedSettings settings, SignatureStore signatu
 {
     public const string Url = "https://www.loldrivers.io/api/drivers.json";
     public string Name => "LOLDrivers";
-    public bool Enabled => settings.LolDriversEnabled;
+    public bool Enabled => settings.LolDriversEnabled && !settings.LolDriversBlocked;
     public TimeSpan Interval => TimeSpan.FromHours(Math.Max(1, settings.LolDriversIntervalHours));
 
     public async Task<FeedResult> RunAsync(CancellationToken ct)

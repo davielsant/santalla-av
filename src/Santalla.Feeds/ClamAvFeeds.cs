@@ -1,4 +1,4 @@
-using System.Security.Cryptography;
+﻿using System.Security.Cryptography;
 using Santalla.Core.Abstractions;
 using Santalla.Core.Config;
 using Santalla.Engine.ClamAv;
@@ -10,7 +10,7 @@ namespace Santalla.Feeds;
 public sealed class FreshClamFeed(ClamAvManager manager, ClamdClient clamd, ClamAvSettings settings) : IFeed
 {
     public string Name => "ClamAV";
-    public bool Enabled => settings.Enabled && manager.FreshclamExe is not null;
+    public bool Enabled => settings.Enabled && !settings.OfficialLicenseBlocked && manager.FreshclamExe is not null;
     public TimeSpan Interval => ClamAvManager.MinUpdateInterval;
 
     public async Task<FeedResult> RunAsync(CancellationToken ct)
@@ -69,17 +69,25 @@ public sealed class ClamAvUnofficialFeed(ClamAvManager manager, ClamdClient clam
         ("rfxn.ndb", "https://www.rfxn.com/downloads/rfxn.ndb"),
     ];
 
+    /// <summary>Bases producidas por terceros (bofhland, Porcupine, OITC winnow, MiscreantPunch) que SaneSecurity solo distribuye.</summary>
+    public static bool IsThirdParty(string name) =>
+        name.StartsWith("bofhland", StringComparison.OrdinalIgnoreCase) || name.StartsWith("porcupine", StringComparison.OrdinalIgnoreCase)
+        || name.StartsWith("winnow", StringComparison.OrdinalIgnoreCase) || name.StartsWith("MiscreantPunch", StringComparison.OrdinalIgnoreCase);
+
     public string Name => "ClamAV-NoOficial";
-    public bool Enabled => settings.ClamAvUnofficialEnabled && clamSettings.Enabled && manager.ClamscanExe is not null;
+    public bool Enabled => settings.ClamAvUnofficialEnabled && clamSettings.Enabled && manager.ClamscanExe is not null
+        && (!settings.SaneSecurityBlocked || !settings.SaneSecurityThirdPartyBlocked || !settings.RfxnBlocked);
     public TimeSpan Interval => TimeSpan.FromHours(Math.Max(1, settings.ClamAvUnofficialIntervalHours));
 
     public async Task<FeedResult> RunAsync(CancellationToken ct)
     {
         var mirror = settings.SaneSecurityMirror.TrimEnd('/') + "/";
-        var wanted = SaneSecurityMalware.Select(n => (n, mirror + n)).ToList();
-        if (settings.ClamAvUnofficialProfile.Equals("all", StringComparison.OrdinalIgnoreCase))
-            wanted.AddRange(SaneSecurityMail.Select(n => (n, mirror + n)));
-        wanted.AddRange(Rfxn);
+        // Solo las bases que permite el perfil de uso; las que deje de permitir se retiran abajo.
+        var names = SaneSecurityMalware.AsEnumerable();
+        if (settings.ClamAvUnofficialProfile.Equals("all", StringComparison.OrdinalIgnoreCase)) names = names.Concat(SaneSecurityMail);
+        var wanted = names.Where(n => IsThirdParty(n) ? !settings.SaneSecurityThirdPartyBlocked : !settings.SaneSecurityBlocked)
+            .Select(n => (n, mirror + n)).ToList();
+        if (!settings.RfxnBlocked) wanted.AddRange(Rfxn);
 
         Directory.CreateDirectory(manager.DatabaseDirectory);
         var staging = Path.Combine(paths.Feeds, "clamav-staging");

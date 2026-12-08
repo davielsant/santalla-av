@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.Json.Serialization;
 using Santalla.Core.Models;
 
@@ -17,6 +17,8 @@ public sealed class SantallaSettings
     public FeedSettings Feeds { get; set; } = new();
     public RealTimeSettings RealTime { get; set; } = new();
     public UpdateSettings Updates { get; set; } = new();
+    /// <summary>Perfil de uso (comercial / personal) que decide qué fuentes de terceros pueden activarse.</summary>
+    public LicensingSettings Licensing { get; set; } = new();
     /// <summary>Rutas o patrones excluidos (prefijo de ruta, sin distinguir mayúsculas).</summary>
     public List<string> Exclusions { get; set; } = [];
 
@@ -31,11 +33,37 @@ public sealed class SantallaSettings
     {
         if (!File.Exists(path))
         {
-            var s = new SantallaSettings();
-            s.Save(path);
-            return s;
+            var fresh = new SantallaSettings();
+            fresh.Save(path);
+            return fresh.ApplyLicensing();
         }
-        return JsonSerializer.Deserialize<SantallaSettings>(File.ReadAllText(path), JsonOptions) ?? new SantallaSettings();
+        var text = File.ReadAllText(path);
+        var s = JsonSerializer.Deserialize<SantallaSettings>(text, JsonOptions) ?? new SantallaSettings();
+        // Instalaciones anteriores al perfil de uso: conservan sus fuentes (uso personal) en vez de perderlas en silencio.
+        if (System.Text.Json.Nodes.JsonNode.Parse(text) is System.Text.Json.Nodes.JsonObject o && !o.ContainsKey("licensing"))
+        {
+            s.Licensing.Profile = UsageProfile.PersonalResearch;
+            try { s.Save(path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        return s.ApplyLicensing();
+    }
+
+    /// <summary>Marca (sin guardar) las fuentes que el perfil de uso no permite; los motores y fuentes lo consultan.</summary>
+    public SantallaSettings ApplyLicensing()
+    {
+        bool Blocked(string id) => !FeedLicensing.Allowed(id, Licensing);
+        ClamAv.OfficialLicenseBlocked = Blocked(FeedLicensing.ClamAvOfficial);
+        Feeds.SaneSecurityBlocked = Blocked(FeedLicensing.SaneSecurity);
+        Feeds.SaneSecurityThirdPartyBlocked = Blocked(FeedLicensing.SaneSecurityThirdParty);
+        Feeds.RfxnBlocked = Blocked(FeedLicensing.Rfxn);
+        Feeds.VirusShareBlocked = Blocked(FeedLicensing.VirusShare);
+        Feeds.LolDriversBlocked = Blocked(FeedLicensing.LolDrivers);
+        AbuseCh.FeodoBlocked = Blocked(FeedLicensing.Feodo);
+        AbuseCh.YaraifyBlocked = Blocked(FeedLicensing.Yaraify);
+        AbuseCh.CommercialFeedsBlocked = Blocked(FeedLicensing.AbuseChCommercial);
+        VirusTotal.LicenseBlocked = Blocked(FeedLicensing.VirusTotalPublic);
+        AbuseCh.ExcludedRuleLicenses = Licensing.Profile == UsageProfile.Commercial ? FeedLicensing.NotForProprietaryProducts : [];
+        return this;
     }
 
     public void Save(string path)
@@ -115,6 +143,8 @@ public sealed class YaraSettings
 
 public sealed class ClamAvSettings
 {
+    /// <summary>Calculado del perfil de uso: las bases oficiales no se descargan si no está permitido.</summary>
+    [JsonIgnore] public bool OfficialLicenseBlocked { get; set; }
     public bool Enabled { get; set; } = true;
     public string Host { get; set; } = "127.0.0.1";
     public int Port { get; set; } = 3310;
@@ -128,6 +158,8 @@ public sealed class ClamAvSettings
 
 public sealed class VirusTotalSettings
 {
+    /// <summary>La API pública de VirusTotal no puede usarse en productos comerciales.</summary>
+    [JsonIgnore] public bool LicenseBlocked { get; set; }
     /// <summary>
     /// Modelo por equipo: cada instalación consulta con su propia clave gratuita (cuota pública 4/min, 500/día).
     /// Solo actúa si hay clave configurada en este equipo.
@@ -160,6 +192,11 @@ public sealed class SubmissionPolicy
 /// </summary>
 public sealed class AbuseChSettings
 {
+    [JsonIgnore] public bool FeodoBlocked { get; set; }
+    [JsonIgnore] public bool YaraifyBlocked { get; set; }
+    /// <summary>MalwareBazaar, ThreatFox y URLhaus: gratis solo sin fines de lucro.</summary>
+    [JsonIgnore] public bool CommercialFeedsBlocked { get; set; }
+    [JsonIgnore] public IReadOnlyList<string> ExcludedRuleLicenses { get; set; } = [];
     public bool FeodoEnabled { get; set; } = true;
     public bool YaraifyEnabled { get; set; } = true;
     public bool MalwareBazaarEnabled { get; set; } = true;
@@ -179,6 +216,12 @@ public sealed class AbuseChSettings
         "GPL-2.0", "GPL-3.0", "GPLv2", "GPLv3", "LGPL-3.0", "Elastic License v2", "Elastic License 2.0",
     ];
     public bool AcceptNonCommercialRuleLicenses { get; set; }
+
+    /// <summary>Licencias aceptadas tras aplicar el perfil de uso (sin GPL ni Elastic en el perfil comercial).</summary>
+    [JsonIgnore] public IReadOnlyCollection<string> EffectiveRuleLicenses =>
+        AcceptedRuleLicenses.Except(ExcludedRuleLicenses, StringComparer.OrdinalIgnoreCase).ToList();
+    /// <summary>Las licencias no comerciales nunca se aceptan en el perfil comercial.</summary>
+    [JsonIgnore] public bool EffectiveAcceptNonCommercial => AcceptNonCommercialRuleLicenses && ExcludedRuleLicenses.Count == 0;
 }
 
 /// <summary>
@@ -187,6 +230,11 @@ public sealed class AbuseChSettings
 /// </summary>
 public sealed class FeedSettings
 {
+    [JsonIgnore] public bool SaneSecurityBlocked { get; set; }
+    [JsonIgnore] public bool SaneSecurityThirdPartyBlocked { get; set; }
+    [JsonIgnore] public bool RfxnBlocked { get; set; }
+    [JsonIgnore] public bool VirusShareBlocked { get; set; }
+    [JsonIgnore] public bool LolDriversBlocked { get; set; }
     /// <summary>Firmas no oficiales de ClamAV (SaneSecurity, R-fx LMD) cargadas por clamd.</summary>
     public bool ClamAvUnofficialEnabled { get; set; } = true;
     /// <summary>"malware" (por defecto) o "all" (añade bases de phishing/spam orientadas a correo).</summary>

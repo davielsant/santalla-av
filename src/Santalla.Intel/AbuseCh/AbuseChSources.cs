@@ -1,4 +1,4 @@
-using System.IO.Compression;
+﻿using System.IO.Compression;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
@@ -72,7 +72,7 @@ public sealed class FeodoSource(HttpClient http, SecretStore secrets, AbuseChSet
 {
     public const string Url = "https://feodotracker.abuse.ch/downloads/ipblocklist.json";
     public override string Name => "FeodoTracker";
-    public override bool IsConfigured => Settings.FeodoEnabled;
+    public override bool IsConfigured => Settings.FeodoEnabled && !Settings.FeodoBlocked;
 
     public override async Task<IntelBatch> FetchAsync(CancellationToken ct) => Parse(await GetStringAsync(Url, ct));
 
@@ -115,14 +115,14 @@ public sealed partial class YaraifySource(HttpClient http, SecretStore secrets, 
 {
     public const string Url = "https://yaraify.abuse.ch/yarahub/yaraify-rules.zip";
     public override string Name => "YARAify";
-    public override bool IsConfigured => Settings.YaraifyEnabled;
+    public override bool IsConfigured => Settings.YaraifyEnabled && !Settings.YaraifyBlocked;
 
     public override async Task<IntelBatch> FetchAsync(CancellationToken ct)
     {
         using var resp = await HttpHelper.SendWithRetryAsync(Http, () => new HttpRequestMessage(HttpMethod.Get, Url), ct);
         if (!resp.IsSuccessStatusCode) throw new ApiException($"YARAify: HTTP {(int)resp.StatusCode}", resp.StatusCode);
         var bytes = await HttpHelper.ReadLimitedBytesAsync(resp, ct, 64 * 1024 * 1024);
-        return ParseZip(bytes, Settings.AcceptedRuleLicenses, Settings.AcceptNonCommercialRuleLicenses);
+        return ParseZip(bytes, Settings.EffectiveRuleLicenses, Settings.EffectiveAcceptNonCommercial);
     }
 
     public static IntelBatch ParseZip(byte[] zipBytes, IReadOnlyCollection<string> acceptedLicenses, bool acceptNonCommercial = false)
@@ -184,7 +184,7 @@ public sealed partial class YaraifySource(HttpClient http, SecretStore secrets, 
 public sealed class MalwareBazaarSource(HttpClient http, SecretStore secrets, AbuseChSettings settings) : AbuseChSource(http, secrets, settings)
 {
     public override string Name => "MalwareBazaar";
-    public override bool IsConfigured => HasKey && Settings.MalwareBazaarEnabled;
+    public override bool IsConfigured => HasKey && Settings.MalwareBazaarEnabled && !Settings.CommercialFeedsBlocked;
 
     public override async Task<IntelBatch> FetchAsync(CancellationToken ct)
     {
@@ -231,7 +231,7 @@ public sealed class MalwareBazaarSource(HttpClient http, SecretStore secrets, Ab
 public sealed class ThreatFoxSource(HttpClient http, SecretStore secrets, AbuseChSettings settings) : AbuseChSource(http, secrets, settings)
 {
     public override string Name => "ThreatFox";
-    public override bool IsConfigured => HasKey && Settings.ThreatFoxEnabled;
+    public override bool IsConfigured => HasKey && Settings.ThreatFoxEnabled && !Settings.CommercialFeedsBlocked;
 
     public override async Task<IntelBatch> FetchAsync(CancellationToken ct)
     {
@@ -302,7 +302,7 @@ public sealed class ThreatFoxSource(HttpClient http, SecretStore secrets, AbuseC
 public sealed class UrlhausSource(HttpClient http, SecretStore secrets, AbuseChSettings settings) : AbuseChSource(http, secrets, settings)
 {
     public override string Name => "URLhaus";
-    public override bool IsConfigured => HasKey && Settings.UrlhausEnabled;
+    public override bool IsConfigured => HasKey && Settings.UrlhausEnabled && !Settings.CommercialFeedsBlocked;
 
     public override async Task<IntelBatch> FetchAsync(CancellationToken ct)
     {

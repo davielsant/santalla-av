@@ -1,4 +1,4 @@
-using System.IO.Compression;
+﻿using System.IO.Compression;
 using System.Text;
 using System.Text.RegularExpressions;
 using Santalla.Core;
@@ -29,7 +29,7 @@ public sealed partial class YaraForgeSource(HttpClient http, AbuseChSettings lic
         var entry = archive.Entries.FirstOrDefault(e => e.FullName.EndsWith(".yar", StringComparison.OrdinalIgnoreCase))
                     ?? throw new ApiException("YARA-Forge: el paquete no contiene un archivo .yar");
         using var reader = new StreamReader(entry.Open());
-        return Split(await reader.ReadToEndAsync(ct), licenses.AcceptedRuleLicenses, licenses.AcceptNonCommercialRuleLicenses);
+        return Split(await reader.ReadToEndAsync(ct), licenses.EffectiveRuleLicenses, licenses.EffectiveAcceptNonCommercial);
     }
 
     [GeneratedRegex(@"^\s*((?:private|global)\s+)*rule\s+([A-Za-z_][A-Za-z0-9_]*)")]

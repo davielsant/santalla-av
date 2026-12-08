@@ -1,4 +1,4 @@
-using Santalla.Core.Abstractions;
+﻿using Santalla.Core.Abstractions;
 using Santalla.Core.Config;
 using Santalla.Core.Models;
 using Santalla.Data;
@@ -34,7 +34,7 @@ public sealed class VirusTotalProvider : IReputationProvider
     }
 
     public string Name => VirusTotalClient.SourceName;
-    public bool IsConfigured => _settings.Enabled && _secrets.Has(SecretStore.VirusTotalKey);
+    public bool IsConfigured => _settings.Enabled && !_settings.LicenseBlocked && _secrets.Has(SecretStore.VirusTotalKey);
     public VirusTotalClient Client => _client;
 
     public VirusTotalStatus Status() => new(

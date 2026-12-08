@@ -39,6 +39,8 @@ public sealed class TestEnv : IDisposable
         Paths.EnsureCreated();
         var s = new SantallaSettings();
         s.ClamAv.Enabled = false;
+        // Las pruebas de conectores cubren todas las fuentes; el perfil comercial tiene sus propias pruebas.
+        s.Licensing.Profile = UsageProfile.PersonalResearch;
         // Las pruebas nunca descargan fuentes ni tocan carpetas/registro reales del usuario.
         (s.Feeds.VirusShareEnabled, s.Feeds.LolDriversEnabled, s.Feeds.ClamAvUnofficialEnabled) = (false, false, false);
         (s.AbuseCh.FeodoEnabled, s.AbuseCh.YaraifyEnabled) = (false, false);
