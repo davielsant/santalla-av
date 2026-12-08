@@ -1,4 +1,4 @@
-using Santalla.Core.Models;
+﻿using Santalla.Core.Models;
 using Santalla.IntelManager.Pipeline;
 
 namespace Santalla.Tests;
@@ -16,7 +16,7 @@ public class YaraPipelineTests : IDisposable
         var benign = _env.File("benign/notepad.exe", File.ReadAllBytes(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "notepad.exe")));
         var lab = _env.File("lab/sample.bin", TestEnv.LabMarker);
 
-        var hexMarker = string.Join(' ', System.Text.Encoding.ASCII.GetBytes("LAB-SIMULATED").Select(b => b.ToString("X2")));
+        var hexMarker = string.Join(' ', System.Text.Encoding.ASCII.GetBytes("UNITTEST-MARKER").Select(b => b.ToString("X2")));
         var (good, _) = rt.Db.Yara.Add(new YaraRuleSource("good", "test", "CC0", $"rule Good_Rule {{ strings: $a = {{ {hexMarker} }} condition: $a }}"));
         var (fp, _) = rt.Db.Yara.Add(new YaraRuleSource("fp", "test", "CC0", "rule Too_Broad { condition: uint16(0) == 0x5A4D }"));
         var (broken, _) = rt.Db.Yara.Add(new YaraRuleSource("broken", "test", "CC0", "rule Broken { strings: $a = \"x\" condition: $b }"));

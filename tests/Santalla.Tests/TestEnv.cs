@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using Santalla.Core.Config;
 using Santalla.Core.Models;
 using Santalla.Host;
@@ -8,7 +8,27 @@ namespace Santalla.Tests;
 /// <summary>Entorno aislado: directorio de datos temporal propio y sin Internet ni ClamAV.</summary>
 public sealed class TestEnv : IDisposable
 {
-    public string Root { get; } = Path.Combine(Path.GetTempPath(), "santalla-tests", Guid.NewGuid().ToString("N")[..10]);
+    /// <summary>
+    /// Raíz de las pruebas: .lab	est-runs del repositorio, fuera de %TEMP%. Si Santalla AV está instalado como
+    /// servicio, %TEMP% se analiza para cualquier tipo de archivo y las muestras simuladas acababan en su cuarentena.
+    /// </summary>
+    public static string BaseDir { get; } = FindBaseDir();
+
+    private static string FindBaseDir()
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d is not null; d = d.Parent)
+            if (System.IO.File.Exists(Path.Combine(d.FullName, "Santalla.sln"))) return Path.Combine(d.FullName, ".lab", "test-runs");
+        return Path.Combine(Path.GetTempPath(), "santalla-tests");
+    }
+
+    public static string NewDir(string prefix)
+    {
+        var dir = Path.Combine(BaseDir, prefix + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    public string Root { get; } = Path.Combine(BaseDir, Guid.NewGuid().ToString("N")[..10]);
     public string Work => Path.Combine(Root, "work");
     public SantallaPaths Paths { get; }
 
@@ -29,7 +49,30 @@ public sealed class TestEnv : IDisposable
         s.Save(Paths.SettingsFile);
     }
 
-    public SantallaRuntime Runtime() => new(Paths);
+    /// <summary>
+    /// Regla YARA exclusiva de las pruebas (no se distribuye): su marcador no coincide con ninguna regla del producto,
+    /// así que el servicio instalado no interfiere con las muestras de la suite.
+    /// </summary>
+    private const string TestRule = """
+        rule Santalla_UnitTest_Marker
+        {
+            meta:
+                threat_name = "Santalla.Test.Marker"
+                severity = 100
+                confidence = "1.0"
+            strings:
+                $m = "SANTALLA-UNITTEST-MARKER-41d2e8"
+            condition:
+                $m
+        }
+        """;
+
+    public SantallaRuntime Runtime()
+    {
+        var rt = new SantallaRuntime(Paths);
+        rt.Db.Yara.Add(new Core.Models.YaraRuleSource("santalla_unittest", "local", "Santalla-Proprietary", TestRule), Core.Models.ValidationState.Active);
+        return rt;
+    }
 
     public string File(string name, string content) => File(name, Encoding.UTF8.GetBytes(content));
 
@@ -41,8 +84,8 @@ public sealed class TestEnv : IDisposable
         return p;
     }
 
-    /// <summary>Marcador inofensivo que detecta la regla Santalla_Lab_Simulated_Malware (literal invertido en el fuente).</summary>
-    public static string LabMarker => new string("a9c3f7-ERAWLAM-DETALUMIS-BAL-ALLATNAS".Reverse().ToArray());
+    /// <summary>Marcador inofensivo que detecta la regla de prueba Santalla_UnitTest_Marker.</summary>
+    public static string LabMarker => "SANTALLA-UNITTEST-MARKER-41d2e8";
 
     public static ScanTarget Target(string path, string? logical = null) => new()
     {

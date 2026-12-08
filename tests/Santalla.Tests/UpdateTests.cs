@@ -1,4 +1,4 @@
-using Santalla.Core.Config;
+﻿using Santalla.Core.Config;
 using System.IO.Compression;
 using Santalla.Core.Models;
 using Santalla.IntelManager.Packaging;
@@ -11,7 +11,7 @@ public class UpdateTests : IDisposable
 {
     private readonly TestEnv _manager = new();
     private readonly TestEnv _client = new();
-    private readonly string _channel = Path.Combine(Path.GetTempPath(), "santalla-tests", "channel-" + Guid.NewGuid().ToString("N")[..8]);
+    private readonly string _channel = TestEnv.NewDir("channel-");
 
     private static Indicator Sig(char c, string family) => new()
     {

@@ -11,8 +11,7 @@ public class ProtectionTests : IDisposable
 
     public ProtectionTests()
     {
-        var watched = Path.Combine(Path.GetTempPath(), "santalla-tests", "rt-" + Guid.NewGuid().ToString("N")[..8]);
-        Directory.CreateDirectory(watched);
+        var watched = TestEnv.NewDir("rt-");
         _env = new TestEnv(s => s.RealTime.ExtraPaths = [watched]);
         Watched = watched;
     }

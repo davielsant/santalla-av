@@ -1,4 +1,4 @@
-using System.IO.Compression;
+﻿using System.IO.Compression;
 using System.Text;
 using Santalla.Core.Models;
 using Santalla.Engine;
@@ -40,7 +40,7 @@ public class ScanIntegrationTests : IDisposable
 
         ScanResult R(string p) => all.Single(r => r.Target.LogicalPath == p);
         Assert.Equal(Verdict.Malicious, R(marker).Assessment.Verdict);
-        Assert.Equal("Santalla.Lab.Simulated", R(marker).Assessment.ThreatName);
+        Assert.Equal("Santalla.Test.Marker", R(marker).Assessment.ThreatName);
         Assert.Equal(Verdict.Safe, R(text).Assessment.Verdict);
         Assert.Equal(Verdict.Malicious, R(Path.Combine(_env.Work, "pack.zip")).Assessment.Verdict);
         Assert.Contains(all, r => r.Target.LogicalPath.EndsWith(">inner/payload.dat") && r.Assessment.Verdict == Verdict.Malicious);
