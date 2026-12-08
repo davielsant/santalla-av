@@ -39,6 +39,19 @@ Hallazgo durante el banco:
 | Perfil equilibrado (motores en paralelo) | 48 s | 31 |
 | Perfil intensivo | 45 s | 34 |
 
+### Despliegue real 0.2.0 → 0.3.0
+* Primer intento: **falló**. Un proceso externo mantenía abierta la carpeta del programa y el renombrado devolvió "being used by another process".
+  * El instalador ya había detenido el servicio y no lo rearrancó: el equipo quedó sin tiempo real hasta el segundo intento, unos minutos.
+* Correcciones:
+  * Reintentos en el intercambio de carpetas.
+  * Si la carpeta sigue bloqueada, actualización por copia encima con verificación contra el manifiesto.
+  * Ante cualquier error, el instalador vuelve a arrancar el servicio con la instalación anterior.
+* Segundo intento:
+  * Detectó la instalación interrumpida ("se repite completa"), instaló la 0.3.0 y verificó 711 archivos.
+  * Durante el arranque el estado fue "INICIÁNDOSE (aún no protege)"; a los 6 s, "protección activa" con todos los monitores.
+  * `santalla verify` correcto.
+  * Análisis por el servicio en 0,3 s.
+
 **No medido:**
 * La tasa de detección sobre malware real (requiere una VM aislada).
 * La RAM y la CPU por perfil.

@@ -34,9 +34,23 @@ $log = Join-Path $logDir ("install-{0:yyyyMMdd-HHmmss}.log" -f (Get-Date))
 Start-Transcript -Path $log -Append | Out-Null
 trap {
     "ERROR en la instalación: $($_.Exception.Message) ($($_.InvocationInfo.PositionMessage))"
+    # Nunca dejar el equipo sin protección: si hay una instalación utilizable, se vuelve a arrancar el servicio.
+    if ((Get-Service SantallaAV -ErrorAction SilentlyContinue) -and (Test-Path (Join-Path $Target "SantallaService.exe"))) {
+        Start-Service SantallaAV -ErrorAction SilentlyContinue
+        "Servicio SantallaAV: $((Get-Service SantallaAV).Status) (instalación anterior)"
+    }
     "Registro: $log"
     Stop-Transcript | Out-Null
     exit 1
+}
+
+# Reintenta una operación de archivos: el propio Defender, el indexador o una ventana del Explorador pueden mantener
+# abierto un archivo unos segundos después de detener los procesos de Santalla.
+function Invoke-Retry([scriptblock]$Action, [int]$Tries = 15) {
+    for ($i = 1; $i -le $Tries; $i++) {
+        try { & $Action; return $true }
+        catch { if ($i -eq $Tries) { "Reintentos agotados: $($_.Exception.Message)"; return $false }; Start-Sleep 2 }
+    }
 }
 
 function Read-Manifest([string]$dir) {
@@ -161,9 +175,23 @@ $bad = Test-Files $manifest $staging
 if ($bad.Count -gt 0) { throw "La copia de preparación no coincide con el manifiesto ($($bad.Count) archivos)" }
 
 Stop-Santalla
-if (Test-Path $backup) { Remove-Item $backup -Recurse -Force }
-if (Test-Path $Target) { Rename-Item $Target $backup }
-Rename-Item $staging $Target
+if (Test-Path $backup) { Invoke-Retry { Remove-Item $backup -Recurse -Force -ErrorAction Stop } | Out-Null }
+$swapped = -not (Test-Path $Target) -or (Invoke-Retry { Rename-Item $Target $backup -ErrorAction Stop })
+if ($swapped) {
+    if (-not (Invoke-Retry { Rename-Item $staging $Target -ErrorAction Stop })) {
+        # Restaurar la instalación anterior antes de abandonar.
+        if (Test-Path $backup) { Rename-Item $backup $Target }
+        throw "No se pudo colocar la versión nueva en $Target"
+    }
+}
+else {
+    # La carpeta sigue bloqueada por otro proceso: se copian los archivos encima y se verifica contra el manifiesto.
+    "No se pudo intercambiar la carpeta del programa (bloqueada); se actualiza copiando los archivos encima."
+    if (-not (Invoke-Retry { Copy-Item (Join-Path $staging "*") $Target -Recurse -Force -ErrorAction Stop })) { throw "No se pudieron copiar los archivos nuevos" }
+    $bad = Test-Files $manifest $Target
+    if ($bad.Count -gt 0) { throw "Tras copiar, $($bad.Count) archivos no coinciden con el manifiesto (p. ej. $($bad[0]))" }
+    Remove-Item $staging -Recurse -Force -ErrorAction SilentlyContinue
+}
 
 # Configuración inicial (solo instalaciones nuevas): perfil de uso. Las existentes conservan su configuración.
 $settings = Join-Path $data "settings.json"
