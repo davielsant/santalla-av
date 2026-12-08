@@ -1,13 +1,15 @@
-# Santalla AV
+﻿# Santalla AV
 
-Antivirus modular para **Windows 10/11 x64** (C#/.NET 10, SQLite, YARA, ClamAV) construido íntegramente con
-**fuentes de firmas gratuitas**: ≈ **47 millones de firmas locales** que funcionan sin Internet, protección en
-tiempo real como servicio de Windows y reputación en línea opcional (VirusTotal, abuse.ch) con la clave gratuita
-de cada equipo.
+Antivirus modular para **Windows 11 y Windows 10 x64** (C#/.NET 10, SQLite, YARA, ClamAV), construido sin costes de licencias.
+* Motor propio de puntuación y correlación, con heurística PE y de scripts.
+* Fuentes de firmas gratuitas, con control de licencia por fuente.
+* Protección en tiempo real como servicio de Windows.
+* Modelo de seguridad en el que **solo el servicio modifica los datos protegidos**.
 
-> **Estado (2026-12-08, v0.1.0):** Fases 1, 2 y 3 implementadas; Fase 4 parcial. Instalado y funcionando como
-> servicio en el equipo de desarrollo. **72/72 pruebas automatizadas en verde.**
-> Detalle por módulo, con lo probado y lo pendiente: [PROJECT_STATUS.md](PROJECT_STATUS.md).
+> **Estado (2026-12-08, v0.2.0):** fases 1–3 implementadas; proyecto de evolución V2 en curso.
+> * **Fase A completada:** auditoría integral, corrección de una escalada local a SYSTEM, permisos de ProgramData, IPC autenticada, perfil de licencias comercial, instalador con verificación y rollback.
+> * **87/87 pruebas automatizadas en verde.** Versión 0.2.0 instalada y verificada en el equipo de desarrollo.
+> * Detalle: [PROJECT_STATUS.md](PROJECT_STATUS.md) · [auditoría](docs/AUDIT_V2.md) · [resultados](docs/TEST_RESULTS.md).
 
 Santalla AV es una **capa complementaria**: convive con Microsoft Defender (nunca lo desactiva) y no pretende
 sustituirlo. Ver la comparativa honesta en [docs/BASE_DE_DETECCION.md](docs/BASE_DE_DETECCION.md).
@@ -21,8 +23,15 @@ sustituirlo. Ver la comparativa honesta en [docs/BASE_DE_DETECCION.md](docs/BASE
 | 2 — Protección | Servicio `SantallaAV`: tiempo real en todas las unidades, procesos, persistencia, manipulación, ransomware, red, actualización automática | ✅ implementada e instalada |
 | 3 — Inteligencia avanzada | Autoenriquecimiento, generador asistido de reglas YARA, gestión de IOC, correlación | ✅ implementada (parte sin prueba real: falta clave VT) |
 | 4 — Producto | Distribución autocontenida, instalador, políticas firmadas | 🧪 parcial — minifiltro de kernel y firma de código requieren certificados de pago |
+| V2-A — Auditoría y seguridad | ACL, servicio como único escritor, IPC autenticada, binarios confiables, instalador con manifiesto/rollback/reparación, licencias de fuentes | ✅ |
+| V2-B…F | Motor de detección, ETW/AMSI/memoria, ML local, protección de herramientas de IA, producto final | ⏳ |
 
 ## Qué contiene la base de detección
+
+El número de firmas **no** es un indicador de calidad. Los 43,3 M de VirusShare son MD5 exactos, no patrones genéricos. Cada fuente tiene un estado de licencia (ver [docs/COMMERCIAL_FEEDS.md](docs/COMMERCIAL_FEEDS.md)):
+* El perfil **Commercial** (por defecto en instalaciones nuevas) solo activa automáticamente LOLDrivers, Feodo y las reglas YARAify con licencia compatible.
+* ClamAV oficial y SaneSecurity se activan solo si el usuario lo decide.
+* VirusTotal pública, MalwareBazaar, ThreatFox, URLhaus y VirusShare solo están disponibles en el perfil **PersonalResearch** (uso personal no comercial).
 
 | Fuente | Firmas | Qué detecta | Se actualiza |
 |---|---:|---|---|
@@ -51,6 +60,17 @@ efectividad y comparativa con otros antivirus: **[docs/BASE_DE_DETECCION.md](doc
   WPS Office encontrado en uso real.
 * La heurística sola nunca llega a Malicioso.
 
+## Modelo de seguridad (v0.2.0)
+
+* `%ProgramData%\SantallaAV` y el programa solo pueden modificarlos SYSTEM y Administradores. La cuarentena y las credenciales solo las ven ellos.
+* La GUI y la CLI abren las bases en **solo lectura** y piden los cambios al servicio por una tubería local.
+  * El servicio identifica al usuario por su token.
+  * Solo analiza los archivos que ese usuario puede leer.
+  * Exige un **administrador elevado** para exclusiones, lista blanca, configuración, restaurar o eliminar de la cuarentena, claves y paquetes.
+* El servicio solo ejecuta binarios externos (YARA, ClamAV) desde carpetas que un usuario no puede alterar.
+* Integridad: `manifest.json` con el SHA-256 de cada archivo, verificado al instalar, al reparar y al arrancar (`santalla verify`).
+* **Sin firma Authenticode** (requiere un certificado de pago): Windows puede avisar de "editor desconocido". Ver [docs/COMMERCIALIZATION.md](docs/COMMERCIALIZATION.md).
+
 ## Protección en tiempo real (servicio de Windows)
 
 * Archivos nuevos o modificados en todas las unidades fijas → análisis y **cuarentena automática** si es Malicioso.
@@ -65,9 +85,11 @@ efectividad y comparativa con otros antivirus: **[docs/BASE_DE_DETECCION.md](doc
 ## Instalar (equipo de destino)
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\publish.ps1   # genera dist\SantallaAV (autocontenido, 318 MB)
+powershell -ExecutionPolicy Bypass -File scripts\publish.ps1   # dist\SantallaAV (autocontenido, 318 MB) + manifest.json + SHA256SUMS
 # Como administrador:
-powershell -ExecutionPolicy Bypass -File dist\SantallaAV\install.ps1
+powershell -ExecutionPolicy Bypass -File dist\SantallaAV\install.ps1 [-Profile Commercial|PersonalResearch]
+powershell -ExecutionPolicy Bypass -File dist\SantallaAV\install.ps1 -Repair     # repone archivos dañados
+powershell -ExecutionPolicy Bypass -File dist\SantallaAV\uninstall.ps1 [-RemoveSignatures | -RemoveData]
 ```
 
 Instala en `C:\Program Files\SantallaAV`, datos en `C:\ProgramData\SantallaAV`, servicio `SantallaAV` (LocalSystem,
@@ -90,6 +112,7 @@ santalla scan                    # análisis rápido (o una ruta; --quarantine p
 santalla quarantine list         # requiere administrador con el servicio instalado
 santalla feeds status            # fuentes de firmas y última actualización
 santalla update check            # paquete de inteligencia firmado
+santalla verify                  # integridad del programa y de las bases
 ```
 
 GUI: **Santalla AV** en el menú Inicio (12 secciones: panel principal, análisis, tiempo real, cuarentena,
@@ -128,7 +151,8 @@ Proyectos: `Core`, `Data`, `Engine`, `Intel`, `IntelManager`, `Updater`, `Feeds`
 
 ## Documentación
 
-[Estado del proyecto](PROJECT_STATUS.md) · [base de detección, auditoría y comparativa](docs/BASE_DE_DETECCION.md) ·
+[Estado del proyecto](PROJECT_STATUS.md) · [auditoría V2](docs/AUDIT_V2.md) · [fuentes comerciales](docs/COMMERCIAL_FEEDS.md) ·
+[comercialización](docs/COMMERCIALIZATION.md) · [resultados de pruebas](docs/TEST_RESULTS.md) · [base de detección, auditoría y comparativa](docs/BASE_DE_DETECCION.md) ·
 [arquitectura](docs/ARCHITECTURE.md) · [fuentes de inteligencia](docs/INTEL_SOURCES.md) ·
 [VirusTotal](docs/VIRUSTOTAL.md) · [plan de pruebas](docs/TEST_PLAN.md) · [minifiltro](docs/MINIFILTER.md) ·
 [licencias](docs/LICENSES.md)

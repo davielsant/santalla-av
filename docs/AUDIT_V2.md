@@ -1,4 +1,4 @@
-# AUDIT_V2 — Auditoría integral de Santalla AV (inicio del proyecto de evolución)
+﻿# AUDIT_V2 — Auditoría integral de Santalla AV (inicio del proyecto de evolución)
 
 Fecha: 2026-12-08 · Base auditada: `237a5ed` (etiqueta de recuperación **`v0.1.0-pre-v2`**, publicada en GitHub)
 Alcance: 13 proyectos .NET, 13 484 líneas de C#, 4 archivos de reglas YARA, 3 scripts PowerShell, 72 pruebas,
@@ -31,7 +31,7 @@ la instalación real del servicio en este equipo y su `%ProgramData%\SantallaAV`
 | S4 | Media | La IPC (`SantallaAV.Protection`) no identifica al llamante. Hoy solo expone lecturas, `update` y `scan`, pero cualquier usuario autenticado puede ver los eventos (rutas) de todos los usuarios y pedir que SYSTEM analice archivos que él no puede leer. | `ProtectionIpc.ServeAsync` | Identidad del cliente por la tubería (`RunAsClient`); comprobación de acceso con su identidad; órdenes administrativas solo con token de administrador elevado |
 | S5 | Media | `SelfRoots()` excluye del análisis `%LOCALAPPDATA%\SantallaAV`, carpeta escribible por el usuario: un malware podía esconderse allí. | `SantallaPaths.SelfRoots` | Excluir solo las carpetas protegidas por ACL (datos del servicio y programa) |
 | S6 | Media | `QuarantineVault.Restore` escribe en cualquier ruta con la identidad del proceso. Como servicio sería una primitiva de escritura arbitraria si se expusiera a usuarios. No valida *junctions*/enlaces en la ruta de destino. | `QuarantineVault.Restore` | Restauración solo para administradores; rechazo de destinos con puntos de reanálisis |
-| S7 | Baja | Los registros contienen texto con codificación doble (`cachÃƒÂ©`). | `logs\*.log` | Pendiente de verificar el origen (consola frente a archivo) |
+| S7 | Baja | Los registros contienen texto con codificación doble (`cachÃƒÂ©`). | `logs\*.log` | Causa: `ScanOrchestrator.cs` estaba guardado con codificación doble. Corregido (también `TEST_PLAN.md`) |
 | S8 | Baja | Los señuelos de ransomware ajenos (cualquier archivo con el prefijo de señuelo) generan una alerta crítica al modificarse en cualquier unidad. Las pruebas que simulan ransomware la disparan en el servicio real. | log del servicio, `.lab\test-runs` | Aceptable (solo alerta). Documentado |
 
 ## 2. Clasificación de capacidades
@@ -122,3 +122,14 @@ Cada corrección se refleja en este documento con su commit y su prueba.
 | Hallazgo | Estado | Commit | Prueba |
 |---|---|---|---|
 | Contaminación de pruebas | ✅ corregido | `0bf0e80` | 72/72 con el servicio en marcha |
+| S1 escalada a SYSTEM vía `binDirectory` | ✅ corregido: binarios solo desde ubicaciones protegidas; ACL de solo lectura | `be2cb69`, `5bd57ea` | `PathSecurityTests`; ACL verificada en la instalación real |
+| S2 bases modificables por usuarios | ✅ corregido: ACL `Usuarios:(RX)`, propietario Administradores | `5bd57ea` | Escritura denegada como usuario en la instalación real |
+| S3 GUI con runtime completo | ✅ corregido: modo `Client` de solo lectura | `256ade6` | `ServiceChannelTests.Client_runtime_reads_but_cannot_write…`; GUI real en modo cliente |
+| S4 IPC sin identidad | ✅ corregido: identidad por token, suplantación para accesos, administrador elevado para órdenes sensibles, verificación del PID del servidor | `256ade6` | `ServiceChannelTests`; `whitelist add` rechazado en la instalación real |
+| S5 autoexclusión de `%LOCALAPPDATA%` | ✅ corregido | `be2cb69` | — |
+| S6 restauración con enlaces | ✅ corregido (rechazo de *junctions*/UNC/`..`; solo administradores) | `be2cb69`, `256ade6` | `PathSecurityTests` |
+| S7 codificación doble | ✅ corregido | `256ade6` | — |
+| S8 señuelos ajenos en cualquier unidad | ✅ corregido: solo cuentan dentro de las carpetas protegidas. Además, cierre de alertas revisadas | `a89f942` | `ProtectionTests.Canary_modification…` |
+| S9 (nuevo) privacidad: la base operacional (historial, incidentes) es legible por todos los usuarios del equipo | ⏳ pendiente: servirla por IPC filtrada por usuario y restringir su ACL | — | — |
+| Licencias de fuentes | ✅ perfil `Commercial`/`PersonalResearch` | `cb0d124` | `LicensingTests` |
+| Instalador: actualización, reparación, rollback, registro | 🧪 actualización probada en real; reparación y desinstalación sin ejecutar en real | `5bd57ea` | `docs/TEST_RESULTS.md` |

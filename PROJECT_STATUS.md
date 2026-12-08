@@ -1,6 +1,38 @@
 ﻿# PROJECT_STATUS — Santalla AV
 
-Última actualización: 2026-12-08 · Versión 0.1.0 · Fase actual: **1–3 implementadas, 4 parcial** · servicio instalado y en uso · 72 pruebas en verde
+Última actualización: 2026-12-08 · Versión **0.2.0** · Proyecto de evolución V2: **Fase A completada** (auditoría y seguridad) · siguiente: Fase B (motor de detección) · 87 pruebas en verde · servicio 0.2.0 instalado y verificado
+
+Documentos del proyecto V2:
+* [docs/AUDIT_V2.md](docs/AUDIT_V2.md): auditoría y seguimiento de hallazgos.
+* [docs/COMMERCIAL_FEEDS.md](docs/COMMERCIAL_FEEDS.md): licencias de las fuentes.
+* [docs/COMMERCIALIZATION.md](docs/COMMERCIALIZATION.md): componentes, GPL, firma, monetización.
+* [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md): resultados reales.
+* Punto de recuperación previo: etiqueta `v0.1.0-pre-v2`.
+
+## Proyecto V2 — hoja de ruta
+
+| Fase | Contenido | Estado |
+|---|---|---|
+| A — Auditoría y seguridad | Auditoría integral; ACL de ProgramData; servicio como único escritor; IPC autenticada; binarios confiables; instalador con actualización, reparación y rollback; integridad; perfil de licencias | ✅ (reparación y desinstalación sin ejecutar en real) |
+| B — Motor de detección | PE avanzado, empaquetadores, scripts, patrones genéricos, YARA, optimización de ClamAV, correlación | ⏳ |
+| C — Protección moderna | ETW, AMSI, memoria, inyección, ransomware, persistencia | ⏳ |
+| D — ML local | ML.NET, características, modelos, evaluación de FP | ⏳ |
+| E — Protección IA | MCP, agentes, plugins, modelos, prompt injection, cadena de suministro | ⏳ |
+| F — Producto | Instalador final, licencias offline, interfaz, documentación comercial, paquete | ⏳ |
+
+## Fase A — detalle
+
+| Tarea | Estado | Evidencia |
+|---|---|---|
+| Pruebas aisladas del servicio real (antes fallaban 3/72) | ✅ | `.lab\test-runs` + regla exclusiva de la suite |
+| S1 escalada a SYSTEM: binarios externos solo desde rutas protegidas | ✅ | `PathSecurityTests` |
+| S2 ACL de `%ProgramData%\SantallaAV` (Usuarios RX, propietario Administradores) | ✅ | Escritura denegada en la instalación real |
+| S3/S4 GUI y CLI en modo cliente; IPC con identidad, suplantación y elevación | ✅ | `ServiceChannelTests`; GUI y CLI reales |
+| Perfil `Commercial`/`PersonalResearch` y catálogo de licencias | ✅ | `LicensingTests` |
+| Instalador: manifiesto, preparación + intercambio, rollback, reparación, recuperación, registro | 🧪 | Actualización real 0.1.0→0.2.0 correcta; `-Repair` y desinstalación sin ejecutar en real |
+| Servicio: privilegios mínimos, supervisión de clamd, integridad al arrancar | ✅ | `sc qprivs`; registro "programa y bases verificados" |
+| Señuelos ajenos solo en carpetas protegidas; cierre de alertas revisadas | ✅ | `ProtectionTests` |
+| S9 privacidad de la base operacional entre usuarios | ⏳ | Documentado en AUDIT_V2 |
 
 Leyenda: ✅ implementado y probado · 🧪 implementado, prueba parcial · ⏳ pendiente · ❌ fuera de alcance de la fase
 
@@ -95,10 +127,10 @@ Leyenda: ✅ implementado y probado · 🧪 implementado, prueba parcial · ⏳ 
 | Tarea | Estado | Evidencia |
 |---|---|---|
 | Distribución autocontenida (`scripts/publish.ps1`) | ✅ | 318 MB; `santalla status` funciona sin SDK |
-| Instalador/desinstalador del servicio (`scripts/install.ps1`, `uninstall.ps1`) | 🧪 | instalador ejecutado y reinstalado con éxito; desinstalador no ejecutado |
+| Instalador/desinstalador del servicio (`scripts/install.ps1`, `uninstall.ps1`) | 🧪 | v0.2.0: actualización con verificación y rollback probada en real; `-Repair` y desinstalador no ejecutados en real |
 | Políticas firmadas en paquetes (administración centralizada opcional) | ✅ | `UpdateTests.Signed_policy…` |
 | Minifiltro firmado | ❌ | evaluado en docs/MINIFILTER.md: requiere certificado EV (de pago) |
-| Firma de código de los ejecutables | ❌ | requiere certificado (de pago) |
+| Firma de código de los ejecutables | ❌ | requiere certificado (de pago). Alternativa implementada: manifest.json + SHA256SUMS publicados + paquetes ECDSA (ver COMMERCIALIZATION.md §4) |
 
 ## Problemas conocidos
 
@@ -116,12 +148,17 @@ Leyenda: ✅ implementado y probado · 🧪 implementado, prueba parcial · ⏳ 
 5. VirusShare incluye archivos benignos (5 `.Wdf` de Windows detectados): mitigado en la puntuación.
 6. `clamd` consume ~960 MB de RAM y tarda ~22 s en arrancar; VirusShare ocupa 661 MB y ~2 GB de descarga inicial.
 7. Monitor en espacio de usuario: actúa tras el evento; el sondeo WMI sin privilegios puede perder procesos muy breves.
-8. Con ProgramData escribible por usuarios (requisito actual de la GUI), malware con privilegios de usuario
-   podría alterar bases; siguiente paso: que la GUI haga los cambios a través del servicio.
+8. ~~ProgramData escribible por usuarios~~: **resuelto en v0.2.0** (Fase A). Usuarios solo leen; el servicio es el
+   único escritor y las órdenes que debilitan la protección exigen un administrador elevado.
 9. Scripts/ejecutables sin firma ni reputación quedan *Desconocido* por política.
 10. ZIP cifrados no se inspeccionan; RAR/7z solo vía ClamAV. Rutas no ASCII en YARA sin probar.
 
 ## Registro de cambios
+
+* 2026-12-08 (v0.2.0, Fase A del proyecto V2) — Auditoría integral (docs/AUDIT_V2.md); corregida una escalada local
+  a SYSTEM (settings.json escribible + binDirectory); ACL de ProgramData; modo cliente de solo lectura e IPC
+  autenticada; perfil de uso comercial con catálogo de licencias verificado; instalador con manifiesto, rollback y
+  reparación; supervisión e integridad en el servicio. 87 pruebas en verde; actualización real verificada.
 
 * 2026-12-07 (tarde) — Modelo por equipo para VT/abuse.ch; fuentes SaneSecurity, R-fx, VirusShare,
   LOLDrivers, YARA-Forge; Fases 2, 3 y 4 (servicio, monitores, enriquecimiento, generador de reglas,

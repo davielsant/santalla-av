@@ -1,4 +1,4 @@
-# Santalla AV — Arquitectura
+﻿# Santalla AV — Arquitectura
 
 > Nombre del producto: **Santalla AV** (el documento de requisitos también menciona
 > "TELEdata Sentinel AV"; se usa Santalla AV como nombre de código y de espacios de nombres).
@@ -220,8 +220,45 @@ Santalla **no** las redistribuye ni las reempaqueta.
            EventBus ──► incidentes (SQLite) · tubería SantallaAV.Protection ──► GUI / CLI
 ```
 
-El servicio se ejecuta como LocalSystem; las claves de API se guardan con DPAPI de equipo y ACL
-(SYSTEM, Administradores y el usuario que las introdujo) para que el servicio pueda usarlas.
+El servicio se ejecuta como LocalSystem con privilegios restringidos (`sc privs`). Las claves de API se guardan
+con DPAPI de equipo en `secrets\`, cuya ACL solo permite el acceso a SYSTEM y a Administradores.
+
+## 9c. Modelo de seguridad cliente/servicio (Fase A, v0.2.0)
+
+```
+ GUI / CLI (usuario, sin elevar)                         Servicio SantallaAV (LocalSystem, único escritor)
+ ─────────────────────────────                          ───────────────────────────────────────────────
+ SantallaRuntime(Client): SQLite Mode=ReadOnly  ◄──lee── %ProgramData%\SantallaAV (Usuarios: RX)
+ ISantallaBackend = ServiceBackend ──tubería──►  ProtectionIpc: identidad = token del cliente (RunAsClient)
+   · comprueba que la tubería la atiende           · órdenes administrativas → exige admin elevado + auditoría
+     el PID del servicio (anti-suplantación)       · accesos a archivos suplantando al cliente (CanRead)
+                                                   · análisis como trabajos (scan.start/poll/cancel)
+                                                   · aislar = reanálisis y confirmación por el servicio
+```
+
+* **Modos** (`RuntimeMode`):
+  * `Service`: el servicio.
+  * `Client`: GUI y CLI cuando el servicio está instalado. Solo leen; no arrancan clamd ni compilan reglas.
+  * `Standalone`: sin servicio o con `--home` (desarrollo, laboratorio, Manager).
+* **Órdenes administrativas**:
+  * Exclusiones, lista blanca y configuración.
+  * Restaurar o eliminar elementos de la cuarentena.
+  * Credenciales.
+  * Paquetes y *rollback*.
+  * Cierre de alertas.
+* **Lo que puede pedir cualquier usuario**:
+  * Estado y eventos (solo de rutas que puede ver).
+  * Análisis (solo de archivos que puede leer).
+  * Actualizar fuentes.
+  * Aislar una amenaza confirmada.
+* **Binarios externos**: un proceso privilegiado solo ejecuta `yara64`, `clamd` y similares si ni el archivo, ni su propietario, ni sus carpetas ascendentes pueden ser alterados por usuarios sin privilegios (`PathSecurity`). Así, `settings.json` no puede apuntar a un ejecutable ajeno.
+* **Rutas**:
+  * Las restauraciones rechazan *junctions*, enlaces, UNC y `..`.
+  * La autoexclusión del análisis solo cubre carpetas protegidas por ACL.
+* **Integridad**:
+  * `manifest.json` (SHA-256 de cada archivo) se verifica al instalar, al reparar y al arrancar el servicio.
+  * Al arrancar también se ejecuta `PRAGMA quick_check` de las bases.
+* **Perfil de uso** (`licensing.profile`): `Commercial` o `PersonalResearch`. Decide qué fuentes de terceros pueden activarse (`FeedLicensing`, ver `COMMERCIAL_FEEDS.md`).
 
 ## 10. Limitaciones conocidas del enfoque de fase 1–2
 
