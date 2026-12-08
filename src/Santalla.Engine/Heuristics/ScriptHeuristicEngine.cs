@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using System.Text.RegularExpressions;
 using Santalla.Core.Models;
 using Santalla.Data;
@@ -61,22 +61,32 @@ public sealed class ScriptHeuristicEngine(BehaviorStore store) : PerFileEngine
         if (applicable.Count == 0 || t.Hashes.Size == 0) return [];
 
         var text = ReadText(t.PhysicalPath);
-        var normalized = Normalize(text);
+        // Original + capas desofuscadas (Base64, códigos de carácter, -f, variables de batch…), sin ejecutar nada.
+        var layers = new List<ScriptLayer> { new(text, "original", 0) };
+        layers.AddRange(ScriptDeobfuscator.Layers(text));
         var findings = new List<Finding>();
+        var hiddenOnly = new List<string>();
         foreach (var (rule, rx, _) in applicable)
         {
-            Match m;
+            ct.ThrowIfCancellationRequested();
+            Match? m = null;
+            ScriptLayer? where = null;
             try
             {
-                m = rx.Match(text);
-                if (!m.Success) m = rx.Match(normalized);
+                foreach (var layer in layers)
+                {
+                    var candidate = rx.Match(layer.Text);
+                    if (candidate.Success) { m = candidate; where = layer; break; }
+                }
             }
             catch (RegexMatchTimeoutException)
             {
                 findings.Add(Incomplete(Name, $"regla {rule.Id}: tiempo de evaluación agotado"));
                 continue;
             }
-            if (!m.Success) continue;
+            if (m is null || where is null) continue;
+            var decoded = where.Depth > 0 && where.Origin != "normalizado";
+            if (decoded) hiddenOnly.Add(rule.Id);
             findings.Add(new Finding
             {
                 Engine = Name,
@@ -84,11 +94,48 @@ public sealed class ScriptHeuristicEngine(BehaviorStore store) : PerFileEngine
                 RuleId = rule.Id,
                 Weight = rule.Weight,
                 Description = rule.Description,
-                Evidence = Core.Validation.Clip(m.Value.Replace('\n', ' ').Replace('\r', ' '), 160),
+                Evidence = (decoded ? $"[{where.Origin}, capa {where.Depth}] " : "") + Core.Validation.Clip(m.Value.Replace('\n', ' ').Replace('\r', ' '), 160),
                 ThreatName = "Heur.Script." + rule.Id,
             });
         }
+        // Que una técnica peligrosa solo aparezca tras decodificar es en sí un indicio (ocultación deliberada).
+        if (hiddenOnly.Count > 0 && hiddenOnly.Any(id => !id.StartsWith("obf.", StringComparison.Ordinal)))
+            findings.Add(new Finding
+            {
+                Engine = Name,
+                Category = FindingCategory.Heuristic,
+                RuleId = "obf.hidden_payload",
+                Weight = 15,
+                Description = "Técnicas peligrosas ocultas mediante codificación",
+                Evidence = "solo visibles tras desofuscar: " + string.Join(", ", hiddenOnly),
+                ThreatName = "Heur.Script.Obfuscated",
+            });
+        if (DenseObfuscation(text) is { } dense)
+            findings.Add(new Finding
+            {
+                Engine = Name,
+                Category = FindingCategory.Heuristic,
+                RuleId = "obf.dense_line",
+                Weight = 10,
+                Description = "Línea muy larga, sin espacios y de entropía alta (código ofuscado)",
+                Evidence = dense,
+                ThreatName = "Heur.Script.Obfuscated",
+            });
         return findings;
+    }
+
+    /// <summary>Línea de más de 1 000 caracteres con muy pocos espacios y entropía alta: típica de cargas ofuscadas.</summary>
+    internal static string? DenseObfuscation(string text)
+    {
+        foreach (var line in text.Split('\n'))
+        {
+            if (line.Length < 1000) continue;
+            var spaces = line.Count(char.IsWhiteSpace);
+            if (spaces > line.Length / 50) continue;
+            var e = PeFile.Entropy(Encoding.UTF8.GetBytes(line.Length > 65536 ? line[..65536] : line));
+            if (e > 5.3) return $"línea de {line.Length} caracteres, entropía {e:F2}";
+        }
+        return null;
     }
 
     /// <summary>Lee hasta 4 MiB detectando UTF-16 (BOM o bytes nulos alternos, típico de .lnk y scripts PS).</summary>
@@ -108,8 +155,6 @@ public sealed class ScriptHeuristicEngine(BehaviorStore store) : PerFileEngine
         return zeros > Math.Min(len, 4096) / 8 ? utf8 + "\n" + Encoding.Unicode.GetString(buf) : utf8;
     }
 
-    /// <summary>Elimina ofuscaciones triviales: acentos graves de PowerShell, '+' entre literales, ^ de cmd.</summary>
-    public static string Normalize(string s) =>
-        s.Replace("`", "").Replace("^", "")
-         .Replace("'+'", "").Replace("\"+\"", "").Replace("' + '", "").Replace("\" + \"", "");
+    /// <summary>Elimina ofuscaciones triviales (ver <see cref="ScriptDeobfuscator.Normalize"/>).</summary>
+    public static string Normalize(string s) => ScriptDeobfuscator.Normalize(s);
 }

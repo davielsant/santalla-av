@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Text;
 using Santalla.Core.Models;
 using Santalla.Engine;
@@ -19,13 +19,16 @@ public class BenchTests
     {
         if (!Enabled) return;
         var max = int.TryParse(Environment.GetEnvironmentVariable("SANTALLA_BENCH_MAX"), out var m) ? m : 4000;
-        var roots = new[]
-        {
-            Environment.SystemDirectory,
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
-        };
-        var exts = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".exe", ".dll", ".sys", ".ps1", ".js", ".vbs", ".bat", ".cmd", ".docx", ".docm", ".xlsm", ".pdf", ".rtf", ".lnk" };
+        // SANTALLA_BENCH_ROOTS (separadas por ';') sustituye las raíces por defecto, p. ej. un node_modules para scripts.
+        var roots = Environment.GetEnvironmentVariable("SANTALLA_BENCH_ROOTS") is { Length: > 0 } custom
+            ? custom.Split(';', StringSplitOptions.RemoveEmptyEntries)
+            : new[]
+            {
+                Environment.SystemDirectory,
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+            };
+        var exts = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".exe", ".dll", ".sys", ".ps1", ".psm1", ".js", ".vbs", ".bat", ".cmd", ".py", ".hta", ".docx", ".docm", ".xlsx", ".xlsm", ".pdf", ".rtf", ".lnk", ".one" };
         var files = new List<string>();
         var opts = new EnumerationOptions { IgnoreInaccessible = true, RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
         foreach (var root in roots.Where(Directory.Exists))
@@ -45,6 +48,7 @@ public class BenchTests
         var ruleHits = top.SelectMany(r => r.Assessment.Findings.Where(f => f.Weight > 0).Select(f => f.RuleId)).GroupBy(x => x)
             .OrderByDescending(g => g.Count()).Select(g => $"  {g.Key,-34} {g.Count(),6}");
         var sb = new StringBuilder();
+        sb.AppendLine($"Raíces: {string.Join("; ", roots)}");
         sb.AppendLine($"Banco de falsos positivos {DateTime.Now:yyyy-MM-dd HH:mm} · lógica {ScanOrchestrator.LogicVersion}");
         sb.AppendLine($"Archivos: {top.Count} en {sw.Elapsed.TotalSeconds:F0} s ({top.Count / Math.Max(1, sw.Elapsed.TotalSeconds):F0}/s) · errores {summary.Errors}");
         foreach (var g in top.GroupBy(r => r.Assessment.Verdict).OrderBy(g => g.Key))
