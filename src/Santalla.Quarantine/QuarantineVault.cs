@@ -316,6 +316,12 @@ public sealed class QuarantineVault : IQuarantine
             info.SetAccessControl(sec);
             return description;
         }
+        catch (UnauthorizedAccessException) when (!IsAdministrator())
+        {
+            // Instalación con servicio: la carpeta ya pertenece a SYSTEM+Administradores (lo correcto).
+            _log.Info("Cuarentena protegida por el servicio; gestionarla requiere ejecutar como administrador");
+            return "service";
+        }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or PrivilegeNotHeldException)
         {
             _log.Warn("No se pudo restringir la ACL de la cuarentena: " + ex.Message);

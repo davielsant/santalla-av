@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 using Santalla.Core.Models;
 using Santalla.Protection;
 
@@ -107,6 +107,14 @@ public class ProtectionTests : IDisposable
         // Un cambio en un archivo normal no dispara la alerta de señuelo.
         guard.OnChange(Path.Combine(Watched, "foto.jpg"), WatcherChangeTypes.Changed);
         Assert.Single(bus.Since(0));
+
+        // Señuelos ajenos (otra sesión de protección): crearlos o retirarlos no alerta; modificarlos sí.
+        var foreign = Path.Combine(Path.GetTempPath(), "otra-sesion", "!0000_santalla_no_borrar.pdf");
+        guard.OnChange(foreign, WatcherChangeTypes.Created);
+        guard.OnChange(foreign, WatcherChangeTypes.Deleted);
+        Assert.Single(bus.Since(0));
+        guard.OnChange(foreign, WatcherChangeTypes.Changed);
+        Assert.Equal(2, bus.Since(0).Count);
     }
 
     [Fact]
@@ -123,12 +131,14 @@ public class ProtectionTests : IDisposable
         await using var host = new ProtectionHost(rt, "prueba-ipc");
         await host.StartAsync();
         using var cts = new CancellationTokenSource();
-        var server = ProtectionIpc.ServeAsync(host, rt, cts.Token);
-        var r = await ProtectionIpc.SendAsync(new ProtectionIpc.Request("status"), TimeSpan.FromSeconds(5));
+        // Nombre propio: en un equipo con el servicio instalado la tubería por defecto es la del servicio real.
+        var pipe = "SantallaAV.Test." + Guid.NewGuid().ToString("N");
+        var server = ProtectionIpc.ServeAsync(host, rt, cts.Token, pipe);
+        var r = await ProtectionIpc.SendAsync(new ProtectionIpc.Request("status"), TimeSpan.FromSeconds(5), pipeName: pipe);
         Assert.NotNull(r);
         Assert.True(r!.Status!.Running);
         Assert.Equal("prueba-ipc", r.Status.Host);
-        var bad = await ProtectionIpc.SendAsync(new ProtectionIpc.Request("disable"), TimeSpan.FromSeconds(5));
+        var bad = await ProtectionIpc.SendAsync(new ProtectionIpc.Request("disable"), TimeSpan.FromSeconds(5), pipeName: pipe);
         Assert.False(bad!.Ok);
         cts.Cancel();
         await server;

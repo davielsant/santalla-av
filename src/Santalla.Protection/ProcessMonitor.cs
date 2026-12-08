@@ -1,9 +1,10 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Management;
 using System.Text.RegularExpressions;
 using Santalla.Core.Models;
 using Santalla.Engine;
 using Santalla.Engine.Hashing;
+using Santalla.Core;
 using Santalla.Host;
 
 namespace Santalla.Protection;
@@ -171,9 +172,11 @@ public sealed class ProcessMonitor : IDisposable
         return list;
     }
 
+    private static readonly string[] UserWritableRoots =
+        UserFolders.All().Select(u => u.Profile).Append(Path.GetTempPath()).Where(p => p.Length > 0).ToArray();
+
     private static bool IsUserWritable(string path) =>
-        path.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), StringComparison.OrdinalIgnoreCase)
-        || path.StartsWith(Path.GetTempPath(), StringComparison.OrdinalIgnoreCase);
+        UserWritableRoots.Any(r => path.StartsWith(r, StringComparison.OrdinalIgnoreCase));
 
     private void TerminateMalicious(ProcessInfo p, string sha)
     {

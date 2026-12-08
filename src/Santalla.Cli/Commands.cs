@@ -375,6 +375,12 @@ public sealed class Commands(SantallaRuntime rt, CliArgs cli, CancellationToken 
 
     public async Task<int> ProtectAsync()
     {
+        // Dos protecciones a la vez duplicarían análisis y competirían por la tubería de estado.
+        if (await Protection.ProtectionIpc.SendAsync(new("status"), TimeSpan.FromSeconds(2), ct) is { Status.Running: true } running)
+        {
+            Console.WriteLine($"La protección ya está activa ({running.Status!.Host}). Use 'santalla service status'.");
+            return 0;
+        }
         await using var host = new Protection.ProtectionHost(rt, "consola");
         host.Events.Published += e =>
         {

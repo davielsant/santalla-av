@@ -1,4 +1,4 @@
-using System.IO.Pipes;
+﻿using System.IO.Pipes;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
@@ -22,14 +22,14 @@ public static class ProtectionIpc
     public sealed record Request(string Cmd, long Since = 0, string? Path = null);
     public sealed record Response(bool Ok, ProtectionStatus? Status = null, IReadOnlyList<ProtectionEvent>? Events = null, string? Message = null);
 
-    public static async Task ServeAsync(ProtectionHost host, SantallaRuntime rt, CancellationToken ct)
+    public static async Task ServeAsync(ProtectionHost host, SantallaRuntime rt, CancellationToken ct, string pipeName = PipeName)
     {
         while (!ct.IsCancellationRequested)
         {
             NamedPipeServerStream server;
             try
             {
-                server = CreateServer();
+                server = CreateServer(pipeName);
                 await server.WaitForConnectionAsync(ct);
             }
             catch (OperationCanceledException) { break; }
@@ -74,7 +74,7 @@ public static class ProtectionIpc
     }
 
     /// <summary>Usuarios autenticados pueden consultar; solo SYSTEM/Administradores administran la tubería.</summary>
-    private static NamedPipeServerStream CreateServer()
+    private static NamedPipeServerStream CreateServer(string pipeName)
     {
         var security = new PipeSecurity();
         security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null), PipeAccessRights.ReadWrite, AccessControlType.Allow));
@@ -83,16 +83,16 @@ public static class ProtectionIpc
         // El creador debe conservar control total o Windows deniega crear nuevas instancias de la tubería.
         using (var me = WindowsIdentity.GetCurrent())
             security.AddAccessRule(new PipeAccessRule(me.User!, PipeAccessRights.FullControl, AccessControlType.Allow));
-        return NamedPipeServerStreamAcl.Create(PipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
+        return NamedPipeServerStreamAcl.Create(pipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
             PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 0, security);
     }
 
     /// <summary>Cliente (GUI/CLI). Devuelve null si el servicio no está en ejecución.</summary>
-    public static async Task<Response?> SendAsync(Request request, TimeSpan timeout, CancellationToken ct = default)
+    public static async Task<Response?> SendAsync(Request request, TimeSpan timeout, CancellationToken ct = default, string pipeName = PipeName)
     {
         try
         {
-            await using var client = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            await using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
             await client.ConnectAsync((int)Math.Min(timeout.TotalMilliseconds, 2000), ct);
             var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(request, Json) + "\n");
             await client.WriteAsync(bytes, ct);

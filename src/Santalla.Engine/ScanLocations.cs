@@ -15,13 +15,15 @@ public static class ScanLocations
                 list.Add(p);
         }
 
-        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        Add(Path.Combine(profile, "Downloads"));
-        Add(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
+        foreach (var u in Core.UserFolders.All())
+        {
+            Add(u.Downloads);
+            Add(u.Desktop);
+            Add(u.Temp);
+            Add(u.Startup);
+        }
         Add(Path.GetTempPath());
-        Add(Environment.GetFolderPath(Environment.SpecialFolder.Startup));
         Add(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup));
-        Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Microsoft", "Windows", "Start Menu", "Programs", "Startup"));
         Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Tasks"));
         Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp"));
         Add(Environment.GetEnvironmentVariable("PUBLIC"));

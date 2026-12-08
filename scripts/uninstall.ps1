@@ -17,8 +17,12 @@ Get-Process SantallaAV, santalla, SantallaService, clamd -ErrorAction SilentlyCo
 
 # Señuelos anti-ransomware creados por el servicio en las carpetas de los usuarios.
 Get-ChildItem C:\Users -Directory -ErrorAction SilentlyContinue | ForEach-Object {
-    foreach ($sub in 'Documents', 'Desktop', 'Pictures') {
-        Get-ChildItem (Join-Path $_.FullName $sub) -Force -Filter '!0000_santalla_*' -ErrorAction SilentlyContinue | Remove-Item -Force
+    # Incluye carpetas redirigidas a OneDrive (OneDrive\Documents, "OneDrive - Empresa"\Desktop, …).
+    $bases = @($_.FullName) + @(Get-ChildItem $_.FullName -Directory -Filter 'OneDrive*' -ErrorAction SilentlyContinue | ForEach-Object FullName)
+    foreach ($base in $bases) {
+        foreach ($sub in 'Documents', 'Desktop', 'Pictures', 'Documentos', 'Escritorio', 'Imágenes') {
+            Get-ChildItem (Join-Path $base $sub) -Force -Filter '!0000_santalla_*' -ErrorAction SilentlyContinue | Remove-Item -Force
+        }
     }
 }
 

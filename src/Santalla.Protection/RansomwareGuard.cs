@@ -1,8 +1,9 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using Santalla.Core;
 using Santalla.Host;
 
 namespace Santalla.Protection;
@@ -27,12 +28,8 @@ public sealed class RansomwareGuard(SantallaRuntime rt, EventBus bus)
     /// <param name="roots">Carpetas a proteger; por defecto Documentos, Escritorio e Imágenes.</param>
     public void Start(IEnumerable<string>? roots = null)
     {
-        _userRoots = (roots ?? new[]
-        {
-            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
-            Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
-        }).Where(Directory.Exists).ToArray();
+        _userRoots = (roots ?? UserFolders.All().SelectMany(u => new[] { u.Documents, u.Desktop, u.Pictures }))
+            .Where(Directory.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         foreach (var dir in _userRoots)
         {
             foreach (var ext in new[] { ".docx", ".xlsx", ".pdf" })
@@ -68,7 +65,10 @@ public sealed class RansomwareGuard(SantallaRuntime rt, EventBus bus)
     /// <summary>Recibe todos los cambios del monitor de archivos.</summary>
     public void OnChange(string path, WatcherChangeTypes type)
     {
-        if (_canaries.ContainsKey(path) || Path.GetFileName(path).StartsWith(CanaryPrefix, StringComparison.OrdinalIgnoreCase))
+        // Señuelos propios: cualquier cambio alerta. Con el mismo nombre pero de otra protección (sesión de la GUI,
+        // pruebas): solo modificación o renombrado; crearlos o retirarlos es lo que hace su propietario.
+        if (_canaries.ContainsKey(path) || (Path.GetFileName(path).StartsWith(CanaryPrefix, StringComparison.OrdinalIgnoreCase)
+                                            && type is WatcherChangeTypes.Changed or WatcherChangeTypes.Renamed))
         {
             CanaryTouched(path, type);
             return;

@@ -1,6 +1,7 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using Santalla.Core.Models;
 using Santalla.Engine;
+using Santalla.Core;
 using Santalla.Host;
 
 namespace Santalla.Protection;
@@ -43,16 +44,20 @@ public sealed class RealTimeFileMonitor : IDisposable
         _sessionId = sessionId;
         _selfRoots = rt.Paths.SelfRoots();
         if (!rt.Settings.RealTime.WatchDefaultUserFolders) return;
-        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        _anyTypeRoots.AddRange(new[]
-        {
-            Path.Combine(profile, "Downloads"),
-            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
-            Path.GetTempPath().TrimEnd('\\'),
-            Environment.GetFolderPath(Environment.SpecialFolder.Startup),
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup),
-        }.Where(p => !string.IsNullOrEmpty(p)));
+        // Como servicio (SYSTEM) se cubren los perfiles de todos los usuarios, no el perfil de SYSTEM.
+        _users = UserFolders.All();
+        _anyTypeRoots.AddRange(_users
+            .SelectMany(u => new[] { u.Downloads, u.Desktop, u.Temp, u.Startup })
+            .Append(Path.GetTempPath().TrimEnd('\\'))
+            .Append(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup))
+            .Where(p => !string.IsNullOrEmpty(p)));
     }
+
+    private readonly IReadOnlyList<UserProfileFolders> _users = [];
+
+    /// <summary>Raíz de perfiles: C:\Users como servicio (incluye perfiles creados después), el propio perfil si no.</summary>
+    private IEnumerable<string> ProfileRoots() =>
+        UserFolders.IsLocalSystem() && UserFolders.ProfilesDirectory() is { } dir ? [dir] : _users.Select(u => u.Profile);
 
     public int WatchedRoots => _watchers.Count;
     public int QueueLength => _pending.Count;
@@ -65,7 +70,7 @@ public sealed class RealTimeFileMonitor : IDisposable
         var roots = s.WatchAllFixedDrives
             ? DriveInfo.GetDrives().Where(d => d.IsReady && d.DriveType == DriveType.Fixed).Select(d => d.RootDirectory.FullName)
             : s.WatchDefaultUserFolders
-                ? _anyTypeRoots.Append(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))
+                ? _anyTypeRoots.Concat(ProfileRoots())
                     .Append(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData))
                 : [];
         foreach (var root in roots.Concat(s.ExtraPaths).Distinct(StringComparer.OrdinalIgnoreCase).Where(Directory.Exists))
