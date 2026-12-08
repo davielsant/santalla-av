@@ -88,6 +88,19 @@ public sealed class YaraStore(SqliteDb db)
     public static string Sha256Of(string text) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text.Replace("\r\n", "\n").Trim())));
 
+    /// <summary>
+    /// Huella de la lógica de una regla: sin comentarios, sin bloque meta, sin nombre ni espacios. Dos reglas con
+    /// la misma huella detectan exactamente lo mismo aunque se llamen distinto (p. ej. variantes renombradas en YARAify).
+    /// </summary>
+    public static string LogicFingerprint(string text)
+    {
+        var t = System.Text.RegularExpressions.Regex.Replace(text, @"/\*.*?\*/", "", System.Text.RegularExpressions.RegexOptions.Singleline);
+        t = System.Text.RegularExpressions.Regex.Replace(t, @"//[^\n]*", "");
+        t = System.Text.RegularExpressions.Regex.Replace(t, @"meta\s*:.*?(?=strings\s*:|condition\s*:)", "", System.Text.RegularExpressions.RegexOptions.Singleline);
+        t = System.Text.RegularExpressions.Regex.Replace(t, @"^\s*((private|global)\s+)*rule\s+\w+", "rule X", System.Text.RegularExpressions.RegexOptions.Multiline);
+        return Sha256Of(System.Text.RegularExpressions.Regex.Replace(t, @"\s+", " "));
+    }
+
     /// <summary>Añade una regla (deduplicada por SHA-256 del texto). Devuelve el Id y si era nueva.</summary>
     public (long Id, bool IsNew) Add(YaraRuleSource rule, ValidationState state = ValidationState.Proposed)
     {

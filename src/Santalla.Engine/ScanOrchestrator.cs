@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using Santalla.Core.Abstractions;
 using Santalla.Core.Config;
 using Santalla.Core.Models;
@@ -13,21 +13,21 @@ public sealed record ScanRequest
 {
     public required ScanKind Kind { get; init; }
     public required IReadOnlyList<string> Paths { get; init; }
-    /// <summary>Consultar proveedores de reputación (VirusTotal…) para resultados no concluyentes.</summary>
+    /// <summary>Consultar proveedores de reputaciÃ³n (VirusTotalâ€¦) para resultados no concluyentes.</summary>
     public bool UseReputation { get; init; } = true;
-    /// <summary>Si se indica, sustituye la política de acción para maliciosos.</summary>
+    /// <summary>Si se indica, sustituye la polÃ­tica de acciÃ³n para maliciosos.</summary>
     public ThreatAction? OnMaliciousOverride { get; init; }
     /// <summary>Recibe cada resultado (incluidos los seguros) a medida que se produce.</summary>
     public Action<ScanResult>? OnResult { get; init; }
-    /// <summary>Sesión existente (tiempo real): no se crea una entrada nueva en el historial por cada lote.</summary>
+    /// <summary>SesiÃ³n existente (tiempo real): no se crea una entrada nueva en el historial por cada lote.</summary>
     public long? ExistingScanId { get; init; }
-    /// <summary>Encolar en VirusTotal (sin esperar) los ejecutables desconocidos en lugar de consultarlos en línea.</summary>
+    /// <summary>Encolar en VirusTotal (sin esperar) los ejecutables desconocidos en lugar de consultarlos en lÃ­nea.</summary>
     public bool DeferReputation { get; init; }
 }
 
 /// <summary>
-/// Flujo de análisis bajo demanda: enumerar → hash → lista blanca/caché → motores locales →
-/// reputación (si no concluyente) → puntuación → persistencia → acción según política.
+/// Flujo de anÃ¡lisis bajo demanda: enumerar â†’ hash â†’ lista blanca/cachÃ© â†’ motores locales â†’
+/// reputaciÃ³n (si no concluyente) â†’ puntuaciÃ³n â†’ persistencia â†’ acciÃ³n segÃºn polÃ­tica.
 /// </summary>
 public sealed class ScanOrchestrator
 {
@@ -39,7 +39,7 @@ public sealed class ScanOrchestrator
     private readonly IRiskScorer _scorer;
     private readonly IQuarantine? _quarantine;
     private readonly ISantallaLog _log;
-    /// <summary>Tiempo acumulado por motor en el análisis en curso (diagnóstico de rendimiento).</summary>
+    /// <summary>Tiempo acumulado por motor en el anÃ¡lisis en curso (diagnÃ³stico de rendimiento).</summary>
     private readonly ConcurrentDictionary<string, long> _engineMs = new();
 
     public ScanOrchestrator(SantallaSettings settings, SantallaPaths paths, SantallaDatabase db,
@@ -63,7 +63,7 @@ public sealed class ScanOrchestrator
         var started = DateTimeOffset.UtcNow;
         var session = req.ExistingScanId is not null;
         var scanId = req.ExistingScanId ?? _db.Operational.BeginScan(req.Kind, string.Join(";", req.Paths.Take(20)));
-        if (!session) _log.Info($"Análisis {req.Kind} #{scanId} iniciado: {string.Join(", ", req.Paths.Take(5))}{(req.Paths.Count > 5 ? "…" : "")}");
+        if (!session) _log.Info($"AnÃ¡lisis {req.Kind} #{scanId} iniciado: {string.Join(", ", req.Paths.Take(5))}{(req.Paths.Count > 5 ? "â€¦" : "")}");
 
         foreach (var y in _engines.OfType<YaraEngine>()) await y.EnsureCompiledAsync(ct);
         if (!session) _engineMs.Clear();
@@ -113,8 +113,8 @@ public sealed class ScanOrchestrator
         if (!session)
         {
             _db.Operational.EndScan(scanId, scanned, detections.Count, errors, cancelled);
-            _log.Info($"Análisis #{scanId} tiempo por motor: {string.Join(", ", _engineMs.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key}={kv.Value / 1000.0:F1}s"))}");
-            _log.Info($"Análisis #{scanId} {(cancelled ? "cancelado" : "terminado")}: {scanned} archivos, {detections.Count} detecciones, {unknown} desconocidos, {errors} errores");
+            _log.Info($"AnÃ¡lisis #{scanId} tiempo por motor: {string.Join(", ", _engineMs.OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key}={kv.Value / 1000.0:F1}s"))}");
+            _log.Info($"AnÃ¡lisis #{scanId} {(cancelled ? "cancelado" : "terminado")}: {scanned} archivos, {detections.Count} detecciones, {unknown} desconocidos, {errors} errores");
         }
         else
         {
@@ -135,10 +135,10 @@ public sealed class ScanOrchestrator
         };
     }
 
-    /// <summary>Versión de la lógica de análisis/puntuación. Incrementar al cambiar cómo se interpretan los hallazgos.</summary>
-    public const string LogicVersion = "3";
+    /// <summary>VersiÃ³n de la lÃ³gica de anÃ¡lisis/puntuaciÃ³n. Incrementar al cambiar cÃ³mo se interpretan los hallazgos.</summary>
+    public const string LogicVersion = "4";
 
-    /// <summary>Clave de caché: si cambia cualquier firma, regla, motor o la lógica, los veredictos en caché se invalidan.</summary>
+    /// <summary>Clave de cachÃ©: si cambia cualquier firma, regla, motor o la lÃ³gica, los veredictos en cachÃ© se invalidan.</summary>
     public string ContentVersion() =>
         $"logic={LogicVersion}|" + string.Join("|", _engines.Where(e => e.IsAvailable).Select(e => $"{e.Name}={e.ContentVersion}"));
 
@@ -167,7 +167,7 @@ public sealed class ScanOrchestrator
                         Score = cached.Score,
                         ThreatName = cached.ThreatName,
                         Findings = [],
-                        Explanation = [$"Veredicto en caché ({cached.LastScanned.ToLocalTime():yyyy-MM-dd HH:mm})"],
+                        Explanation = [$"Veredicto en cachÃ© ({cached.LastScanned.ToLocalTime():yyyy-MM-dd HH:mm})"],
                     },
                 });
                 continue;
@@ -195,13 +195,13 @@ public sealed class ScanOrchestrator
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    _log.Error($"Motor {engine.Name} falló en un lote", ex);
+                    _log.Error($"Motor {engine.Name} fallÃ³ en un lote", ex);
                     foreach (var t in all) findings[t].Add(PerFileEngine.Incomplete(engine.Name, ex.Message));
                 }
                 _engineMs.AddOrUpdate(engine.Name, sw.ElapsedMilliseconds, (_, v) => v + sw.ElapsedMilliseconds);
             }
 
-            // Miembros más profundos primero: su veredicto se propaga al contenedor.
+            // Miembros mÃ¡s profundos primero: su veredicto se propaga al contenedor.
             var scored = new Dictionary<ScanTarget, ScanResult>();
             foreach (var t in all.OrderByDescending(t => t.Depth))
             {
@@ -259,7 +259,7 @@ public sealed class ScanOrchestrator
                     RuleId = "archive.bomb",
                     Weight = 30,
                     ThreatName = "Heur.ZipBomb",
-                    Description = "Posible bomba de descompresión",
+                    Description = "Posible bomba de descompresiÃ³n",
                 });
         }
         foreach (var e in ex.Entries)
@@ -293,7 +293,7 @@ public sealed class ScanOrchestrator
 
     /// <summary>
     /// Autoenriquecimiento sin bloquear: los ejecutables desconocidos se encolan y la cola se procesa
-    /// dentro de la cuota; si la respuesta cambia el veredicto, la protección vuelve a analizar el archivo.
+    /// dentro de la cuota; si la respuesta cambia el veredicto, la protecciÃ³n vuelve a analizar el archivo.
     /// </summary>
     private (Assessment, ReputationReport?) Defer(ScanTarget t, List<Finding> findings, Assessment a)
     {
@@ -329,7 +329,7 @@ public sealed class ScanOrchestrator
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                _log.Warn($"Reputación {provider.Name} no disponible para {t.Hashes.Sha256}: {ex.Message}");
+                _log.Warn($"ReputaciÃ³n {provider.Name} no disponible para {t.Hashes.Sha256}: {ex.Message}");
             }
         }
         return first is null ? (current, null) : (_scorer.Score(t, findings, first), first);
@@ -357,7 +357,7 @@ public sealed class ScanOrchestrator
         try
         {
             var q = _quarantine.Isolate(r.Target.PhysicalPath, r.Target.Hashes.Sha256,
-                $"Análisis #{scanId}: {r.Assessment.Verdict} ({r.Assessment.Score})", r.Assessment.ThreatName);
+                $"AnÃ¡lisis #{scanId}: {r.Assessment.Verdict} ({r.Assessment.Score})", r.Assessment.ThreatName);
             r.QuarantineId = q.Id;
             _db.Operational.UpdateIncident(incident, "Quarantine", "Quarantined");
         }
@@ -369,7 +369,7 @@ public sealed class ScanOrchestrator
         }
     }
 
-    /// <summary>Recorrido sin seguir puntos de reanálisis, omitiendo exclusiones y el directorio de datos.</summary>
+    /// <summary>Recorrido sin seguir puntos de reanÃ¡lisis, omitiendo exclusiones y el directorio de datos.</summary>
     public IEnumerable<string> EnumerateFiles(IEnumerable<string> roots)
     {
         var exclusions = _settings.Exclusions.Select(e => e.TrimEnd('\\')).Concat(_paths.SelfRoots()).ToList();

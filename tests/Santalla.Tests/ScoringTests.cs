@@ -82,10 +82,37 @@ public class ScoringTests : IDisposable
     }
 
     [Fact]
-    public void Valid_signature_does_not_cancel_strong_detection()
+    public void Valid_signature_with_single_strong_source_is_suspicious_not_malicious()
     {
-        var findings = new[] { F(FindingCategory.ClamAv, 90, "ClamAV", "Win.Trojan.X"), F(FindingCategory.DigitalSignature, -30, threat: null) };
+        // Caso real: ClamAV "Win.Virus.Expiro" sobre wpscloudsvr.exe con firma válida de WPS → falso positivo.
+        var findings = new[] { F(FindingCategory.ClamAv, 90, "ClamAV", "Win.Virus.Expiro"), F(FindingCategory.DigitalSignature, -30, threat: null) };
+        var a = Scorer.Score(Exe(), findings, null);
+        Assert.Equal(Verdict.Suspicious, a.Verdict);
+        Assert.Equal("Win.Virus.Expiro", a.ThreatName);
+    }
+
+    [Fact]
+    public void Valid_signature_does_not_cancel_corroborated_detection()
+    {
+        var findings = new[]
+        {
+            F(FindingCategory.ClamAv, 90, "ClamAV", "Win.Trojan.X"), F(FindingCategory.Yara, 85, "YARA", "Trojan_X"),
+            F(FindingCategory.DigitalSignature, -30, threat: null),
+        };
         Assert.Equal(Verdict.Malicious, Scorer.Score(Exe(), findings, null).Verdict);
+    }
+
+    [Fact]
+    public void Blacklist_wins_over_signature_corroboration_rule()
+    {
+        var findings = new[] { F(FindingCategory.Blacklist, 100, "Blacklist", "Usuario"), F(FindingCategory.DigitalSignature, -30, threat: null) };
+        Assert.Equal(Verdict.Malicious, Scorer.Score(Exe(), findings, null).Verdict);
+    }
+
+    [Fact]
+    public void Unsigned_single_strong_source_is_still_malicious()
+    {
+        Assert.Equal(Verdict.Malicious, Scorer.Score(Exe(), [F(FindingCategory.ClamAv, 90, "ClamAV", "Win.Trojan.X")], null).Verdict);
     }
 
     [Fact]

@@ -154,23 +154,50 @@ public partial class MainWindow : Window
 
     // ================= Panel principal =================
 
-    private void RefreshDashboard()
-    {
-        if (_rt is null) return;
-        var d = Rt.Dashboard();
-        var engines = Rt.Scanner.Engines;
-        var available = engines.Count(x => x.IsAvailable);
-        var malicious = Rt.Db.Operational.CountIncidents(Verdict.Malicious);
-        var suspicious = Rt.Db.Operational.CountIncidents(Verdict.Suspicious) - malicious;
-        var quarantined = Rt.Quarantine.List().Count;
-        var last = Rt.Db.Operational.ScanHistory(1).FirstOrDefault();
-        var vt = Rt.VirusTotal.Status();
+    private bool _dashboardBusy;
 
-        var openThreats = Rt.Db.Operational.Incidents(500).Where(i => i.Verdict == Verdict.Malicious && i.Status == "Open").Select(i => i.Sha256).Distinct().Count();
+    /// <summary>
+    /// Los datos se reúnen fuera del hilo de interfaz: consultan bases SQLite compartidas con el servicio, leen
+    /// las bases de firmas y sondean clamd. Antes se hacía en el hilo de interfaz y la ventana se congelaba
+    /// hasta un minuto si clamd tardaba en responder (p. ej. mientras recargaba firmas).
+    /// </summary>
+    private async void RefreshDashboard()
+    {
+        if (_rt is null || _dashboardBusy) return;
+        _dashboardBusy = true;
+        try
+        {
+            var data = await Task.Run(() =>
+            {
+                var engines = Rt.Scanner.Engines;
+                var malicious = Rt.Db.Operational.CountIncidents(Verdict.Malicious);
+                return (
+                    D: Rt.Dashboard(),
+                    Engines: engines,
+                    Unavailable: engines.Where(x => !x.IsAvailable).Select(x => x.Name).ToList(),
+                    Malicious: malicious,
+                    Suspicious: Rt.Db.Operational.CountIncidents(Verdict.Suspicious) - malicious,
+                    Quarantined: Rt.Quarantine.List().Count,
+                    Last: Rt.Db.Operational.ScanHistory(1).FirstOrDefault(),
+                    Vt: Rt.VirusTotal.Status(),
+                    OpenThreats: Rt.Db.Operational.Incidents(500).Where(i => i.Verdict == Verdict.Malicious && i.Status == "Open").Select(i => i.Sha256).Distinct().Count());
+            });
+            ShowDashboard(data.D, data.Engines.Count, data.Unavailable, data.Malicious, data.Suspicious, data.Quarantined, data.Last, data.Vt, data.OpenThreats);
+        }
+        finally
+        {
+            _dashboardBusy = false;
+        }
+    }
+
+    private void ShowDashboard(IntelDashboard d, int engineCount, List<string> unavailable, long malicious, long suspicious, int quarantined,
+        Data.ScanHistoryRow? last, Intel.VirusTotal.VirusTotalStatus vt, int openThreats)
+    {
+        var available = engineCount - unavailable.Count;
         var outdated = d.LastUpdate is { } lu && DateTimeOffset.UtcNow - lu > TimeSpan.FromDays(7);
         (StatusHero.Background, HeroTitle.Text, HeroDetail.Text) = openThreats > 0
             ? ((Brush)FindResource("Bad"), $"{openThreats} amenaza(s) pendiente(s) de acción", "Revise el historial o la última lista de resultados y ponga en cuarentena lo detectado.")
-            : outdated || available < engines.Count - 1
+            : outdated || available < engineCount - 1
                 ? ((Brush)FindResource("Warn"), "Atención requerida", outdated ? "Las firmas tienen más de 7 días: actualice." : "Algún motor de detección no está disponible.")
                 : ((Brush)FindResource("Good"), "Su equipo está protegido bajo demanda", "Análisis local con firmas, YARA, ClamAV y heurística. La protección en tiempo real llegará en la Fase 2.");
 
@@ -185,8 +212,8 @@ public partial class MainWindow : Window
         CardUpdateSub.Text = $"{d.TotalSignatures:N0} firmas locales · paquete {d.SignaturePackageVersion}";
         CardVt.Text = !vt.KeyConfigured ? "Sin clave" : vt.Enabled ? "Conectado" : "Desactivado";
         CardVtSub.Text = $"Uso hoy {vt.UsedToday}/{vt.DailyQuota} · pendientes {vt.Pending}";
-        CardEngines.Text = $"{available}/{engines.Count} activos";
-        CardEnginesSub.Text = string.Join(", ", engines.Where(x => !x.IsAvailable).Select(x => x.Name + " ✘"));
+        CardEngines.Text = $"{available}/{engineCount} activos";
+        CardEnginesSub.Text = string.Join(", ", unavailable.Select(n => n + " ✘"));
         SideStatus.Text = openThreats > 0 ? $"⚠ {openThreats} amenaza(s)" : "Protegido (bajo demanda)";
         UpdateResources();
     }

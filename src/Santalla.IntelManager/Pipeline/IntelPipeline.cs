@@ -29,8 +29,19 @@ public sealed class IntelPipeline(SantallaDatabase db, ManagerSettings settings,
                 var batch = await source.FetchAsync(ct);
                 var stats = db.Intel.UpsertIndicators(batch.Indicators);
                 var yaraAdded = 0;
+                // Reglas con la misma lógica que otra ya existente (solo cambia nombre/metadatos) no aportan nada.
+                var logic = new Dictionary<string, string>();
+                foreach (var r in db.Yara.Texts(Enum.GetValues<ValidationState>()))
+                    logic.TryAdd(YaraStore.LogicFingerprint(r.Text), YaraStore.Sha256Of(r.Text));
+                var duplicates = 0;
                 foreach (var rule in batch.YaraRules)
+                {
+                    var fp = YaraStore.LogicFingerprint(rule.Text);
+                    var sha = YaraStore.Sha256Of(rule.Text);
+                    if (!logic.TryAdd(fp, sha) && logic[fp] != sha) { duplicates++; continue; }
                     if (db.Yara.Add(rule).IsNew) yaraAdded++;
+                }
+                if (duplicates > 0) log.Info($"Fuente {source.Name}: {duplicates} reglas YARA descartadas por lógica idéntica a otra existente");
                 db.Intel.RecordSourceResult(source.Name, true, batch.Indicators.Count + batch.YaraRules.Count, null);
                 db.Intel.LogChange(source.Name, stats.Added + yaraAdded, stats.Updated, 0, batch.Rejected);
                 log.Info($"Fuente {source.Name}: {batch.Indicators.Count} IOC ({stats.Added} nuevos), {yaraAdded} reglas YARA nuevas, {batch.Rejected} rechazados");

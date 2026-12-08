@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+﻿using System.Buffers.Binary;
 using System.Net.Sockets;
 using System.Text;
 
@@ -13,12 +13,14 @@ public sealed record ClamdScanResult(bool Infected, string? Signature, string? E
 public sealed class ClamdClient(string host, int port, TimeSpan timeout)
 {
     private const int ChunkSize = 64 * 1024;
+    /// <summary>Un ping no debe esperar el timeout de análisis: clamd ocupado (p. ej. recargando) = no disponible ahora.</summary>
+    private static readonly TimeSpan PingTimeout = TimeSpan.FromSeconds(3);
 
     public async Task<bool> PingAsync(CancellationToken ct = default)
     {
         try
         {
-            return (await CommandAsync("zPING", ct)).Trim() == "PONG";
+            return (await CommandAsync("zPING", ct, PingTimeout).ConfigureAwait(false)).Trim() == "PONG";
         }
         catch (Exception ex) when (ex is SocketException or IOException or TimeoutException or OperationCanceledException)
         {
@@ -35,20 +37,20 @@ public sealed class ClamdClient(string host, int port, TimeSpan timeout)
     /// <summary>Envía el contenido con INSTREAM (no requiere que clamd tenga acceso a la ruta).</summary>
     public async Task<ClamdScanResult> ScanStreamAsync(Stream content, CancellationToken ct)
     {
-        using var client = await ConnectAsync(ct);
+        using var client = await ConnectAsync(ct).ConfigureAwait(false);
         await using var ns = client.GetStream();
-        await ns.WriteAsync(Encoding.ASCII.GetBytes("zINSTREAM\0"), ct);
+        await ns.WriteAsync(Encoding.ASCII.GetBytes("zINSTREAM\0"), ct).ConfigureAwait(false);
 
         var buffer = new byte[ChunkSize + 4];
         int read;
-        while ((read = await content.ReadAsync(buffer.AsMemory(4, ChunkSize), ct)) > 0)
+        while ((read = await content.ReadAsync(buffer.AsMemory(4, ChunkSize), ct).ConfigureAwait(false)) > 0)
         {
             BinaryPrimitives.WriteUInt32BigEndian(buffer, (uint)read);
-            await ns.WriteAsync(buffer.AsMemory(0, read + 4), ct);
+            await ns.WriteAsync(buffer.AsMemory(0, read + 4), ct).ConfigureAwait(false);
         }
-        await ns.WriteAsync(new byte[4], ct);
+        await ns.WriteAsync(new byte[4], ct).ConfigureAwait(false);
 
-        var reply = (await ReadReplyAsync(ns, ct)).Trim();
+        var reply = (await ReadReplyAsync(ns, timeout, ct).ConfigureAwait(false)).Trim();
         return Parse(reply);
     }
 
@@ -61,12 +63,12 @@ public sealed class ClamdClient(string host, int port, TimeSpan timeout)
         return new ClamdScanResult(false, null, body);
     }
 
-    private async Task<string> CommandAsync(string command, CancellationToken ct)
+    private async Task<string> CommandAsync(string command, CancellationToken ct, TimeSpan? replyTimeout = null)
     {
-        using var client = await ConnectAsync(ct);
+        using var client = await ConnectAsync(ct).ConfigureAwait(false);
         await using var ns = client.GetStream();
-        await ns.WriteAsync(Encoding.ASCII.GetBytes(command + "\0"), ct);
-        return (await ReadReplyAsync(ns, ct)).Trim();
+        await ns.WriteAsync(Encoding.ASCII.GetBytes(command + "\0"), ct).ConfigureAwait(false);
+        return (await ReadReplyAsync(ns, replyTimeout ?? timeout, ct).ConfigureAwait(false)).Trim();
     }
 
     private async Task<TcpClient> ConnectAsync(CancellationToken ct)
@@ -76,7 +78,7 @@ public sealed class ClamdClient(string host, int port, TimeSpan timeout)
         cts.CancelAfter(TimeSpan.FromSeconds(3));
         try
         {
-            await client.ConnectAsync(host, port, cts.Token);
+            await client.ConnectAsync(host, port, cts.Token).ConfigureAwait(false);
             return client;
         }
         catch
@@ -86,14 +88,14 @@ public sealed class ClamdClient(string host, int port, TimeSpan timeout)
         }
     }
 
-    private async Task<string> ReadReplyAsync(NetworkStream ns, CancellationToken ct)
+    private static async Task<string> ReadReplyAsync(NetworkStream ns, TimeSpan timeout, CancellationToken ct)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(timeout);
         var ms = new MemoryStream();
         var buf = new byte[1024];
         int n;
-        while ((n = await ns.ReadAsync(buf, cts.Token)) > 0)
+        while ((n = await ns.ReadAsync(buf, cts.Token).ConfigureAwait(false)) > 0)
         {
             var zero = Array.IndexOf(buf, (byte)0, 0, n);
             ms.Write(buf, 0, zero < 0 ? n : zero);

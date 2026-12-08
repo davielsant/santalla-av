@@ -77,6 +77,13 @@ public sealed class ScoringPolicy
     /// (firma digital válida, lista blanca o reputación limpia); si no, queda Desconocido.
     /// </summary>
     public bool RequireTrustEvidenceForExecutables { get; set; } = true;
+
+    /// <summary>
+    /// Un archivo con firma digital válida detectado por una sola fuente queda como Sospechoso (sin terminar
+    /// procesos ni cuarentena) hasta que otra fuente independiente lo confirme. Evita falsos positivos de una
+    /// firma genérica sobre software legítimo firmado; la lista negra del usuario siempre prevalece.
+    /// </summary>
+    public bool RequireCorroborationForSigned { get; set; } = true;
 }
 
 public sealed class ActionPolicy

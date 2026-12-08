@@ -33,10 +33,20 @@ public sealed class ClamAvUnofficialFeed(ClamAvManager manager, ClamdClient clam
     public static readonly string[] SaneSecurityMalware =
     [
         "sigwhitelist.ign2", "sanesecurity.ftm", "badmacro.ndb", "blurl.ndb", "bofhland_malware_attach.hdb", "bofhland_malware_URL.ndb",
-        "crdfam.clamav.hdb", "doppelstern.hdb", "doppelstern.ndb", "foxhole_generic.cdb", "foxhole_filename.cdb", "foxhole_js.cdb",
-        "foxhole_js.ndb", "hackingteam.hsb", "malware.expert.fp", "malware.expert.hdb", "malware.expert.ldb",
-        "malware.expert.ndb", "malwarehash.hsb", "porcupine.hsb", "porcupine.ndb", "rogue.hdb", "shelter.ldb",
-        "winnow_malware.hdb", "winnow_malware_links.ndb", "winnow_extended_malware.hdb", "winnow_extended_malware_links.ndb",
+        "foxhole_generic.cdb", "foxhole_filename.cdb", "foxhole_js.cdb", "foxhole_js.ndb", "hackingteam.hsb",
+        "malwarehash.hsb", "porcupine.hsb", "porcupine.ndb", "rogue.hdb", "shelter.ldb", "winnow_malware_links.ndb",
+    ];
+
+    /// <summary>
+    /// Bases retiradas (auditoría 2026-12-08): solo contienen una firma de prueba (EICAR / "winnow test"), un aviso de
+    /// base discontinuada ("Doppelstern.is.dead", "CRDF.No.Longer.Distributed") o publicidad ("buy subscription
+    /// from malware.expert"). No detectan nada real; se borran de las instalaciones existentes.
+    /// </summary>
+    public static readonly string[] Retired =
+    [
+        "crdfam.clamav.hdb", "doppelstern.hdb", "doppelstern.ndb", "doppelstern-phishtank.ndb",
+        "malware.expert.fp", "malware.expert.hdb", "malware.expert.ldb", "malware.expert.ndb",
+        "winnow_malware.hdb", "winnow_extended_malware.hdb", "winnow_extended_malware_links.ndb",
         "winnow.attachments.hdb", "winnow_bad_cw.hdb",
     ];
 
@@ -48,7 +58,7 @@ public sealed class ClamAvUnofficialFeed(ClamAvManager manager, ClamdClient clam
     [
         "MiscreantPunch099-Low.ldb",
         "phish.ndb", "phishtank.ndb", "scam.ndb", "junk.ndb", "jurlbl.ndb", "jurlbla.ndb", "lott.ndb", "spam.ldb", "spamattach.hdb", "spamimg.hdb",
-        "spear.ndb", "spearl.ndb", "scamnailer.ndb", "bofhland_phishing_URL.ndb", "bofhland_cracked_URL.ndb", "doppelstern-phishtank.ndb",
+        "spear.ndb", "spearl.ndb", "scamnailer.ndb", "bofhland_phishing_URL.ndb", "bofhland_cracked_URL.ndb",
         "winnow_phish_complete.ndb", "winnow_phish_complete_url.ndb", "winnow_spam_complete.ndb", "winnow.complex.patterns.ldb", "foxhole_links.ldb",
         "foxhole_mail.cdb",
     ];
@@ -112,7 +122,7 @@ public sealed class ClamAvUnofficialFeed(ClamAvManager manager, ClamdClient clam
         }
 
         // Retira bases gestionadas por esta fuente que ya no están en el perfil elegido.
-        var managed = SaneSecurityMalware.Concat(SaneSecurityMail).Concat(Rfxn.Select(r => r.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var managed = SaneSecurityMalware.Concat(SaneSecurityMail).Concat(Retired).Concat(Rfxn.Select(r => r.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var wantedNames = wanted.Select(w => w.Item1).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var removed = 0;
         foreach (var f in Directory.EnumerateFiles(manager.DatabaseDirectory))

@@ -15,7 +15,11 @@ $data = Join-Path $env:ProgramData "SantallaAV"
 if (Get-Service SantallaAV -ErrorAction SilentlyContinue) {
     Stop-Service SantallaAV -Force -ErrorAction SilentlyContinue
 }
-Get-Process SantallaAV, santalla, SantallaService, clamd -ErrorAction SilentlyContinue | Stop-Process -Force
+$running = Get-Process SantallaAV, santalla, SantallaService, clamd, freshclam -ErrorAction SilentlyContinue
+$running | Stop-Process -Force -ErrorAction SilentlyContinue
+# Stop-Process no espera: sin esto la copia falla con archivos aún bloqueados (p. ej. una GUI congelada).
+$running | Wait-Process -Timeout 30 -ErrorAction SilentlyContinue
+trap { "ERROR en la instalación: $($_.Exception.Message) ($($_.InvocationInfo.PositionMessage))"; exit 1 }
 
 New-Item -ItemType Directory -Force $Target | Out-Null
 Copy-Item (Join-Path $Source "*") $Target -Recurse -Force -Exclude 'install.ps1'

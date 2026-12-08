@@ -60,6 +60,19 @@ public sealed class RiskScorer(ScoringPolicy policy) : IRiskScorer
             explanation.AddRange(trust.Select(f => $"Confianza: {f.Description} {f.Evidence} ({f.Weight * f.Confidence:F0})"));
         }
 
+        // Firma válida + una sola fuente fuerte: no basta para Malicioso (p. ej. ClamAV "Expiro" sobre un binario
+        // firmado de WPS Office). Un virus infector rompería la firma, así que se exige corroboración.
+        var strongSources = gating.Where(f => f.Weight * f.Confidence >= policy.MaliciousThreshold).Select(f => f.Engine)
+            .Concat(others.Where(f => f.RuleId.StartsWith("hashset:", StringComparison.Ordinal)).Select(f => f.Engine))
+            .Distinct().Count();
+        var signed = trust.Any(f => f.Category == FindingCategory.DigitalSignature);
+        if (policy.RequireCorroborationForSigned && signed && strongSources == 1 && combined >= policy.MaliciousThreshold
+            && !findings.Any(f => f.Category == FindingCategory.Blacklist))
+        {
+            combined = policy.MaliciousThreshold - 1;
+            explanation.Add("Firma digital válida y una sola fuente de detección: Sospechoso hasta que otra fuente lo confirme (posible falso positivo)");
+        }
+
         var score = (int)Math.Round(Math.Clamp(combined, 0, 100));
         var threat = positives.OrderByDescending(f => f.Weight * f.Confidence).FirstOrDefault(f => f.ThreatName is not null)?.ThreatName;
 

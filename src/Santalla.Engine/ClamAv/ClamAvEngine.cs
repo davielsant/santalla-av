@@ -50,13 +50,14 @@ public sealed class ClamAvEngine : PerFileEngine
         if (!_settings.Enabled) { _available = false; return; }
         if (!force && DateTime.UtcNow - _lastProbe < TimeSpan.FromSeconds(30)) return;
         _lastProbe = DateTime.UtcNow;
-        _available = _client.PingAsync().GetAwaiter().GetResult();
+        // Task.Run: la sonda puede llamarse desde el hilo de interfaz (GUI) y no debe capturar su contexto.
+        _available = Task.Run(() => _client.PingAsync()).GetAwaiter().GetResult();
         if (_available)
         {
             try
             {
                 // "ClamAV 1.5.5/28204/fecha" → la versión de daily identifica las firmas cargadas.
-                var v = _client.VersionAsync().GetAwaiter().GetResult();
+                var v = Task.Run(() => _client.VersionAsync()).GetAwaiter().GetResult();
                 var parts = v.Split('/');
                 _version = parts.Length >= 2 ? $"{parts[0].Replace("ClamAV ", "")}/{parts[1]}" : v;
             }
