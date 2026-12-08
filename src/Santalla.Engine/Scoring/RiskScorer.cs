@@ -102,8 +102,49 @@ public sealed class RiskScorer(ScoringPolicy policy) : IRiskScorer
             threat = null;
         }
 
-        return new Assessment { Verdict = verdict, Score = score, ThreatName = threat, Findings = adjusted, Explanation = explanation };
+        var families = positives.Select(Family).Distinct().OrderBy(f => f).ToList();
+        if (verdict >= Verdict.Suspicious && families.Count > 0)
+            explanation.Add($"Evidencias independientes: {families.Count} ({string.Join(", ", families)})");
+        var severity = SeverityOf(verdict, threat, positives);
+        return new Assessment
+        {
+            Verdict = verdict, Score = score, ThreatName = threat, Findings = adjusted, Explanation = explanation,
+            Severity = severity, RecommendedAction = Recommend(verdict, target), EvidenceFamilies = families,
+        };
     }
+
+    /// <summary>Familia de evidencia: dos hallazgos de la misma familia no se corroboran entre sí.</summary>
+    public static string Family(Finding f) => f.Category switch
+    {
+        FindingCategory.HashSignature or FindingCategory.Blacklist => "hash",
+        _ when f.RuleId.StartsWith("hashset:", StringComparison.Ordinal) => "hash",
+        FindingCategory.ClamAv => "firma de contenido",
+        FindingCategory.Yara => "regla YARA",
+        FindingCategory.Heuristic or FindingCategory.Behavior => "heurística",
+        FindingCategory.Reputation => "reputación",
+        FindingCategory.ArchiveMember => "contenido de archivo comprimido",
+        _ => f.Category.ToString(),
+    };
+
+    private static readonly string[] CriticalMarkers = ["ransom", "lsass", "cred.", "stealer", "mimikatz", "cobaltstrike", "shellcode", "webshell"];
+
+    private static Severity SeverityOf(Verdict verdict, string? threat, IReadOnlyList<Finding> positives)
+    {
+        if (verdict < Verdict.Suspicious) return positives.Count > 0 ? Severity.Low : Severity.None;
+        var critical = positives.Any(f => CriticalMarkers.Any(m =>
+            (f.ThreatName ?? "").Contains(m, StringComparison.OrdinalIgnoreCase) || f.RuleId.Contains(m, StringComparison.OrdinalIgnoreCase)))
+            || (threat ?? "").Contains("ransom", StringComparison.OrdinalIgnoreCase);
+        return verdict == Verdict.Malicious ? (critical ? Severity.Critical : Severity.High) : (critical ? Severity.High : Severity.Medium);
+    }
+
+    private static string Recommend(Verdict verdict, ScanTarget target) => verdict switch
+    {
+        Verdict.Malicious => "Poner en cuarentena. No abrir ni ejecutar. Si se ejecutó, desconecte el equipo de la red y revise las alertas de procesos.",
+        Verdict.Suspicious => "No ejecutar ni abrir hasta revisarlo. Compruebe su origen; si es legítimo, márquelo como falso positivo.",
+        Verdict.Unknown when ExecutableExtensions.Contains(target.Extension) => "Sin evidencias en ningún sentido: ejecútelo solo si conoce y confía en su origen.",
+        Verdict.Unknown => "Análisis incompleto: vuelva a analizarlo más tarde.",
+        _ => "Ninguna.",
+    };
 
     /// <summary>Aplica la política a los pesos que dependen de configuración.</summary>
     private Finding Adjust(Finding f) => f.Category switch

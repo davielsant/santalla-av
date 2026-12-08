@@ -40,6 +40,7 @@ try
         "update" => await cmds.UpdateAsync(),
         "history" => cmds.History(),
         "verify" => cmds.Verify(),
+        "stats" => cmds.Stats(),
         "incidents" => await cmds.IncidentsAsync(),
         "yara" => await cmds.YaraAsync(),
         _ => Commands.Unknown(command),

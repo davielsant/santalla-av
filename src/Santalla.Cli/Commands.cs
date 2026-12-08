@@ -27,6 +27,7 @@ public sealed class Commands(SantallaRuntime rt, Protection.ISantallaBackend bac
           history | incidents                  Historial de análisis / incidentes
           incidents close [--path <prefijo>]   Marca como revisadas las alertas abiertas (administrador)
           verify                               Integridad del programa (manifest.json) y de las bases
+          stats [--days N]                     Detecciones y falsos positivos por motor/fuente
           yara check                           Compila el conjunto YARA activo
 
         Cuarentena y listas
@@ -207,6 +208,7 @@ public sealed class Commands(SantallaRuntime rt, Protection.ISantallaBackend bac
         Console.ResetColor();
         Console.WriteLine($"{r.Target.LogicalPath}{(a.ThreatName is null ? "" : $"  →  {a.ThreatName}")}{(r.FromCache ? " (caché)" : "")}");
         foreach (var e in a.Explanation) Console.WriteLine($"        · {e}");
+        if (a.Verdict >= Verdict.Suspicious) Console.WriteLine($"        Gravedad: {a.Severity} · Acción recomendada: {a.RecommendedAction}");
         if (r.QuarantineId is { } q) Console.WriteLine($"        ⇒ en cuarentena (id {q})");
     }
 
@@ -523,6 +525,19 @@ public sealed class Commands(SantallaRuntime rt, Protection.ISantallaBackend bac
         foreach (var p in problems) Console.WriteLine("  ✘ " + p);
         Console.WriteLine(problems.Count == 0 ? "Integridad correcta." : $"{problems.Count} problema(s) de integridad. Repare con install.ps1 -Repair.");
         return problems.Count == 0 ? 0 : 4;
+    }
+
+    /// <summary>Efectividad observada por fuente (detecciones y falsos positivos marcados por el usuario).</summary>
+    public int Stats()
+    {
+        var days = cli.Int("days", 90);
+        var stats = rt.Db.Operational.SourceStats(days);
+        Console.WriteLine($"Detecciones por motor/fuente en los últimos {days} días (uso real en este equipo, no una tasa de detección):");
+        Console.WriteLine($"  {"Motor",-22} {"Detecc.",8} {"Malic.",7} {"Sosp.",6} {"FP",4}  {"% FP",6}");
+        foreach (var s in stats)
+            Console.WriteLine($"  {s.Engine,-22} {s.Detections,8} {s.Malicious,7} {s.Suspicious,6} {s.FalsePositives,4}  {100.0 * s.FalsePositives / Math.Max(1, s.Detections),5:F1}%");
+        if (stats.Count == 0) Console.WriteLine("  (sin incidentes con motor registrado: se anotan desde la v0.3)");
+        return 0;
     }
 
     public int History()

@@ -1,4 +1,4 @@
-namespace Santalla.Core.Models;
+﻿namespace Santalla.Core.Models;
 
 public sealed record FileHashes(string Sha256, string Sha1, string Md5, long Size);
 
@@ -74,6 +74,12 @@ public sealed record Assessment
     public string? ThreatName { get; init; }
     public required IReadOnlyList<Finding> Findings { get; init; }
     public required IReadOnlyList<string> Explanation { get; init; }
+    public Severity Severity { get; init; }
+    /// <summary>Acción recomendada al usuario (la acción automática la decide la política, no este texto).</summary>
+    public string? RecommendedAction { get; init; }
+    /// <summary>Familias de evidencia independientes que aportan riesgo (hash, firma, regla, heurística, reputación…).</summary>
+    public IReadOnlyList<string> EvidenceFamilies { get; init; } = [];
+    public DateTimeOffset AssessedAt { get; init; } = DateTimeOffset.UtcNow;
 }
 
 public sealed record ScanResult

@@ -473,7 +473,8 @@ public partial class MainWindow : Window
         var r = rows[0].Result;
         var a = r.Assessment;
         ScanDetail.Text = $"{r.Target.LogicalPath}\nSHA-256: {r.Target.Hashes.Sha256}   Tamaño: {r.Target.Hashes.Size:N0} bytes\n" +
-                          $"Veredicto: {ScanRow.VerdictLabel(a.Verdict)} ({a.Score}/100)\n\n" +
+                          $"Veredicto: {ScanRow.VerdictLabel(a.Verdict)} ({a.Score}/100) · Gravedad: {a.Severity} · Evaluado: {a.AssessedAt.ToLocalTime():g}\n" +
+                          $"Acción recomendada: {a.RecommendedAction}\n\n" +
                           string.Join("\n", a.Explanation.Select(x => "· " + x)) + "\n\n" +
                           string.Join("\n", a.Findings.Select(f => $"  [{f.Engine}] {f.RuleId} peso={f.Weight} conf={f.Confidence:F2} {f.Description} {f.Evidence}")) +
                           (r.Reputation is { Found: true } rep ? $"\n\n{rep.Source}: {rep.Malicious}/{rep.EnginesTotal} detecciones, etiqueta {rep.ThreatLabel}" : "");

@@ -1,4 +1,4 @@
-namespace Santalla.Data;
+﻿namespace Santalla.Data;
 
 /// <summary>
 /// Esquemas de las cinco bases. Cada indicador registra fuente, fechas de alta/actualización,
@@ -108,7 +108,7 @@ internal static class Schemas
         CREATE TABLE IF NOT EXISTS Incidents (
             Id INTEGER PRIMARY KEY AUTOINCREMENT, At TEXT NOT NULL, ScanId INTEGER,
             Path TEXT NOT NULL, Sha256 TEXT NOT NULL, Verdict INTEGER NOT NULL, Score INTEGER NOT NULL,
-            ThreatName TEXT, Action TEXT NOT NULL, Status TEXT NOT NULL, Details TEXT);
+            ThreatName TEXT, Action TEXT NOT NULL, Status TEXT NOT NULL, Details TEXT, Engines TEXT, Severity INTEGER);
         CREATE TABLE IF NOT EXISTS Quarantine (
             Id INTEGER PRIMARY KEY AUTOINCREMENT, OriginalPath TEXT NOT NULL, Sha256 TEXT NOT NULL,
             Size INTEGER NOT NULL, BlobName TEXT NOT NULL UNIQUE, Reason TEXT NOT NULL, ThreatName TEXT,

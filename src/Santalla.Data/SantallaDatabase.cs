@@ -1,4 +1,4 @@
-using Santalla.Core.Config;
+﻿using Santalla.Core.Config;
 
 namespace Santalla.Data;
 
@@ -19,6 +19,7 @@ public sealed class SantallaDatabase
         Behavior = new BehaviorStore(new SqliteDb(paths.BehaviorDb, Schemas.Behavior, readOnly));
         Yara = new YaraStore(new SqliteDb(paths.YaraDb, Schemas.Yara, readOnly));
         Operational = new OperationalStore(new SqliteDb(paths.OperationalDb, Schemas.Operational, readOnly));
+        if (!readOnly) Operational.Migrate();
     }
 
     /// <summary>Bases que distribuye el sistema de actualización (la operacional nunca se reemplaza).</summary>

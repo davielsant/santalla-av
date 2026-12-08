@@ -116,6 +116,45 @@ public class ScoringTests : IDisposable
     }
 
     [Fact]
+    public void Assessment_reports_severity_action_and_independent_evidence_families()
+    {
+        var a = Scorer.Score(Exe(), [F(FindingCategory.Yara, 80, "YARA", "Ransom.Generic.RecoveryInhibit"), F(FindingCategory.Heuristic, 30, "Heuristic.PE")], null);
+        Assert.Equal(Verdict.Malicious, a.Verdict);
+        Assert.Equal(Severity.Critical, a.Severity);
+        Assert.Equal(["heurística", "regla YARA"], a.EvidenceFamilies);
+        Assert.StartsWith("Poner en cuarentena", a.RecommendedAction);
+        Assert.Contains(a.Explanation, e => e.StartsWith("Evidencias independientes: 2"));
+
+        var s = Scorer.Score(Exe(), [F(FindingCategory.Heuristic, 40, "Heuristic.PE", "Heur.PE.packing_symptoms")], null);
+        Assert.Equal((Verdict.Suspicious, Severity.Medium), (s.Verdict, s.Severity));
+        var u = Scorer.Score(Exe(), [], null);
+        Assert.Equal((Verdict.Unknown, Severity.None), (u.Verdict, u.Severity));
+        Assert.Contains("confía en su origen", u.RecommendedAction);
+    }
+
+    [Fact]
+    public void Source_statistics_count_detections_and_user_marked_false_positives()
+    {
+        using var rt = _env.Runtime();
+        ScanResult R(string sha, Verdict v, params string[] engines) => new()
+        {
+            Target = new ScanTarget { PhysicalPath = "x", LogicalPath = "x", Hashes = new FileHashes(sha, "", "", 1) },
+            Assessment = new Assessment
+            {
+                Verdict = v, Score = 80, Explanation = [],
+                Findings = engines.Select(e => new Finding { Engine = e, Category = FindingCategory.Yara, RuleId = e, Weight = 50 }).ToList(),
+            },
+        };
+        rt.Db.Operational.AddIncident(null, R(new string('1', 64), Verdict.Malicious, "ClamAV", "YARA"), "Log", "Open");
+        rt.Db.Operational.AddIncident(null, R(new string('2', 64), Verdict.Suspicious, "ClamAV"), "Log", "Open");
+        rt.Db.Operational.AddWhitelist(new string('2', 64), "falso positivo");
+        var stats = rt.Db.Operational.SourceStats(30).ToDictionary(s => s.Engine);
+        Assert.Equal((2, 1, 1, 1), (stats["ClamAV"].Detections, stats["ClamAV"].Malicious, stats["ClamAV"].Suspicious, stats["ClamAV"].FalsePositives));
+        Assert.Equal(1, stats["YARA"].Detections);
+        Assert.Equal(0, stats["YARA"].FalsePositives);
+    }
+
+    [Fact]
     public void Unofficial_clamav_signature_alone_is_suspicious_and_needs_corroboration()
     {
         static Finding Unofficial() => new()

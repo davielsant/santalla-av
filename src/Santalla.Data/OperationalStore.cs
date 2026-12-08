@@ -133,13 +133,58 @@ public sealed class OperationalStore(SqliteDb db)
     public long AddIncident(long? scanId, ScanResult r, string action, string status)
     {
         using var c = db.Open();
+        var engines = string.Join(",", r.Assessment.Findings.Where(f => f.Weight > 0).Select(f => f.Engine).Distinct());
         using var cmd = Cmd(c, """
-            INSERT INTO Incidents(At, ScanId, Path, Sha256, Verdict, Score, ThreatName, Action, Status, Details)
-            VALUES($now,$sid,$p,$h,$v,$s,$t,$a,$st,$d) RETURNING Id
+            INSERT INTO Incidents(At, ScanId, Path, Sha256, Verdict, Score, ThreatName, Action, Status, Details, Engines, Severity)
+            VALUES($now,$sid,$p,$h,$v,$s,$t,$a,$st,$d,$e,$sev) RETURNING Id
             """, ("$now", Now()), ("$sid", scanId), ("$p", r.Target.LogicalPath), ("$h", r.Target.Hashes.Sha256),
             ("$v", (int)r.Assessment.Verdict), ("$s", r.Assessment.Score), ("$t", r.Assessment.ThreatName),
-            ("$a", action), ("$st", status), ("$d", string.Join(" | ", r.Assessment.Explanation)));
+            ("$a", action), ("$st", status), ("$d", string.Join(" | ", r.Assessment.Explanation)), ("$e", engines),
+            ("$sev", (int)r.Assessment.Severity));
         return (long)cmd.ExecuteScalar()!;
+    }
+
+    /// <summary>Columnas añadidas después de la v0.2 (Fase B): se crean si faltan en bases existentes.</summary>
+    public void Migrate()
+    {
+        using var c = db.Open();
+        foreach (var (col, type) in new[] { ("Engines", "TEXT"), ("Severity", "INTEGER") })
+        {
+            using var check = Cmd(c, "SELECT COUNT(*) FROM pragma_table_info('Incidents') WHERE name=$n", ("$n", col));
+            if (Convert.ToInt64(check.ExecuteScalar()) == 0) Exec(c, $"ALTER TABLE Incidents ADD COLUMN {col} {type}");
+        }
+    }
+
+    public sealed record SourceStat(string Engine, int Detections, int Malicious, int Suspicious, int FalsePositives);
+
+    /// <summary>
+    /// Efectividad observada por motor/fuente en este equipo: detecciones, cuántas fueron maliciosas o sospechosas y
+    /// cuántas acabó marcando el usuario como falso positivo (lista blanca). Mide uso real, no una tasa de detección.
+    /// </summary>
+    public IReadOnlyList<SourceStat> SourceStats(int days)
+    {
+        using var c = db.Open();
+        using var cmd = Cmd(c, """
+            SELECT Engines, Verdict, Status FROM Incidents
+            WHERE Engines IS NOT NULL AND Engines <> '' AND At >= $since
+            """, ("$since", DateTimeOffset.UtcNow.AddDays(-days).ToString("O")));
+        var stats = new Dictionary<string, int[]>(StringComparer.OrdinalIgnoreCase);
+        using var rd = cmd.ExecuteReader();
+        while (rd.Read())
+        {
+            var verdict = (Verdict)rd.GetInt32(1);
+            var fp = rd.GetString(2) == "FalsePositive";
+            foreach (var engine in rd.GetString(0).Split(',', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!stats.TryGetValue(engine, out var s)) stats[engine] = s = new int[4];
+                s[0]++;
+                if (verdict == Verdict.Malicious) s[1]++;
+                if (verdict == Verdict.Suspicious) s[2]++;
+                if (fp) s[3]++;
+            }
+        }
+        return stats.Select(kv => new SourceStat(kv.Key, kv.Value[0], kv.Value[1], kv.Value[2], kv.Value[3]))
+            .OrderByDescending(s => s.Detections).ToList();
     }
 
     public void UpdateIncident(long id, string action, string status)

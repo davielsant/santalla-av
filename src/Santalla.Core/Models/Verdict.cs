@@ -1,4 +1,4 @@
-namespace Santalla.Core.Models;
+﻿namespace Santalla.Core.Models;
 
 /// <summary>Veredicto final de un objeto analizado.</summary>
 public enum Verdict
@@ -11,6 +11,16 @@ public enum Verdict
     Suspicious = 2,
     /// <summary>Evidencias suficientes de actividad maliciosa.</summary>
     Malicious = 3,
+}
+
+/// <summary>Gravedad de una detección (independiente de la certeza: un ransomware sospechoso sigue siendo crítico).</summary>
+public enum Severity
+{
+    None = 0,
+    Low = 1,
+    Medium = 2,
+    High = 3,
+    Critical = 4,
 }
 
 /// <summary>Origen de un hallazgo; determina cómo lo pondera el <c>RiskScorer</c>.</summary>
