@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 
 namespace Santalla.Protection;
 
@@ -55,6 +55,8 @@ public sealed class EventBus
 public sealed record ProtectionStatus
 {
     public bool Running { get; init; }
+    /// <summary>El servicio responde pero aún no protege (arranque en curso).</summary>
+    public bool Starting { get; init; }
     public string Host { get; init; } = "";
     public DateTimeOffset? StartedAt { get; init; }
     public bool FileMonitor { get; init; }

@@ -32,11 +32,16 @@ public sealed class ProtectionHost : IAsyncDisposable
         Events.Published += Record;
     }
 
-    public bool Running => _started is not null;
+    private volatile bool _ready;
+
+    /// <summary>True solo cuando todos los monitores ya están en marcha (nunca durante el arranque).</summary>
+    public bool Running => _ready;
+    /// <summary>Arrancando: cargando firmas de clamd, compilando reglas o iniciando monitores.</summary>
+    public bool Starting => _started is not null && !_ready;
 
     public async Task StartAsync(CancellationToken ct = default)
     {
-        if (Running) return;
+        if (_started is not null) return;
         var s = _rt.Settings.RealTime;
         _started = DateTimeOffset.UtcNow;
         var session = _rt.Db.Operational.BeginScan(ScanKind.RealTime, $"Protección en tiempo real ({_hostName})");
@@ -109,6 +114,7 @@ public sealed class ProtectionHost : IAsyncDisposable
             });
         }, token));
         _rt.Log.Audit("PROTECTION_START", $"host={_hostName} raíces={_files.WatchedRoots} procesos={_processes?.Mode ?? "no"}");
+        _ready = true;
         Events.Publish(new ProtectionEvent { Kind = EventKind.Health, Severity = EventSeverity.Info, Title = "Protección en tiempo real activada", Detail = string.Join(" · ", _warnings) });
     }
 
@@ -156,6 +162,7 @@ public sealed class ProtectionHost : IAsyncDisposable
     public ProtectionStatus Status() => new()
     {
         Running = Running,
+        Starting = Starting,
         Host = _hostName,
         StartedAt = _started,
         FileMonitor = _files?.WatchedRoots > 0,
@@ -186,7 +193,8 @@ public sealed class ProtectionHost : IAsyncDisposable
         _processes?.Dispose();
         // Los señuelos solo se mantienen con el servicio permanente; una sesión temporal los retira.
         if (_hostName != "servicio") _ransomware?.RemoveCanaries();
-        if (Running) _rt.Log.Audit("PROTECTION_STOP", _hostName);
+        if (_started is not null) _rt.Log.Audit("PROTECTION_STOP", _hostName);
+        _ready = false;
         _started = null;
         _cts.Dispose();
     }

@@ -13,7 +13,7 @@ Documentos del proyecto V2:
 
 | Fase | Contenido | Estado |
 |---|---|---|
-| A — Auditoría y seguridad | Auditoría integral; ACL de ProgramData; servicio como único escritor; IPC autenticada; binarios confiables; instalador con actualización, reparación y rollback; integridad; perfil de licencias | ✅ (reparación y desinstalación sin ejecutar en real) |
+| A — Auditoría y seguridad | Auditoría integral; ACL de ProgramData; servicio como único escritor; IPC autenticada; binarios confiables; instalador con actualización, reparación y rollback; integridad; perfil de licencias | ✅ (desinstalación sin ejecutar en real) |
 | B — Motor de detección | PE avanzado, empaquetadores, scripts, patrones genéricos, YARA, optimización de ClamAV, correlación | ⏳ |
 | C — Protección moderna | ETW, AMSI, memoria, inyección, ransomware, persistencia | ⏳ |
 | D — ML local | ML.NET, características, modelos, evaluación de FP | ⏳ |
@@ -29,7 +29,7 @@ Documentos del proyecto V2:
 | S2 ACL de `%ProgramData%\SantallaAV` (Usuarios RX, propietario Administradores) | ✅ | Escritura denegada en la instalación real |
 | S3/S4 GUI y CLI en modo cliente; IPC con identidad, suplantación y elevación | ✅ | `ServiceChannelTests`; GUI y CLI reales |
 | Perfil `Commercial`/`PersonalResearch` y catálogo de licencias | ✅ | `LicensingTests` |
-| Instalador: manifiesto, preparación + intercambio, rollback, reparación, recuperación, registro | 🧪 | Actualización real 0.1.0→0.2.0 correcta; `-Repair` y desinstalación sin ejecutar en real |
+| Instalador: manifiesto, preparación + intercambio, rollback, reparación, recuperación, registro | 🧪 | Actualización y `-Repair` probados en real (archivo alterado detectado y repuesto); desinstalación sin ejecutar en real |
 | Servicio: privilegios mínimos, supervisión de clamd, integridad al arrancar | ✅ | `sc qprivs`; registro "programa y bases verificados" |
 | Señuelos ajenos solo en carpetas protegidas; cierre de alertas revisadas | ✅ | `ProtectionTests` |
 | S9 privacidad de la base operacional entre usuarios | ⏳ | Documentado en AUDIT_V2 |

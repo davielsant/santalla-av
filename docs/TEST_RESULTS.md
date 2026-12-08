@@ -1,4 +1,4 @@
-# TEST_RESULTS — Resultados reales de pruebas por versión
+﻿# TEST_RESULTS — Resultados reales de pruebas por versión
 
 Solo se anotan resultados ejecutados de verdad. Lo no medido se marca como tal.
 
@@ -40,6 +40,12 @@ Pruebas nuevas en esta fase:
 | `santalla verify` | 710 archivos del manifiesto y 5 bases: correcto |
 | GUI (usuario, modo cliente), navegación automatizada por UI Automation | Configuración 38 ms, Cuarentena 298 ms, Panel 12 ms; siempre `Responding=True` |
 | Hallazgo durante la prueba | El panel mostraba **54 amenazas pendientes falsas**: los señuelos de las pruebas en `.lab` disparaban alertas críticas en el servicio real. Se corrigió (señuelos ajenos solo en carpetas protegidas) y se añadió "Marcar alertas abiertas como revisadas" |
+| Reparación real (`install.ps1 -Repair`) | Se alteró a propósito `licenses\YARA-NOTICE.txt`: `santalla verify` → "modificado licenses\YARA-NOTICE.txt" (código 4). `-Repair` → "1 archivos dañados", servicio en marcha. `verify` → correcto (código 0) |
+| Disponibilidad del canal tras actualizar | Antes, la GUI y la CLI veían el servicio como caído durante varios minutos mientras clamd cargaba firmas. Con el canal abierto desde el arranque, responde a los **2 s** |
+| Cierre de alertas de las pruebas | `santalla incidents close --path D:\...\.lab` (administrador): 131 alertas cerradas. Las 8 alertas reales abiertas se conservaron para revisión |
+| **Falsos positivos reales** | `Porcupine.Phishing.52077.UNOFFICIAL` (base de terceros de SaneSecurity) sobre el ZIP de distribución propio. `{HEX}php.webshell.antichat.832.UNOFFICIAL` (R-fx) sobre `v4.25.2.tar.gz`, un paquete de reglas WAF de otro proyecto del usuario. Ambos acabaron en cuarentena con 86/100. Corrección: una firma `.UNOFFICIAL` sola da Sospechoso (`ClamAvUnofficialWeight` = 60) y necesita otra evidencia. El perfil comercial ya no activa esas bases |
+| Mensaje engañoso detectado | Durante el arranque, `service status` decía "protección activa · raíces 0". Corregido en el código (estado `Starting`; la GUI solo muestra verde con los monitores en marcha). **Pendiente de desplegar** en la próxima instalación |
+| Publicación con el servicio en marcha | El primer `publish.ps1` falla casi siempre por archivos bloqueados: el servicio analiza las DLL recién escritas en `dist\`. El segundo intento funciona. Pendiente: tiempo real más eficiente en la Fase B |
 
 ### Consumo de recursos (medido, servicio recién arrancado)
 
@@ -51,7 +57,7 @@ Pruebas nuevas en esta fase:
 ### No probado todavía
 
 * El reinicio del equipo con el servicio 0.2.0.
-* `install.ps1 -Repair` y `uninstall.ps1` en el equipo real.
+* `uninstall.ps1` en el equipo real.
 * La instalación limpia con perfil `Commercial` en una máquina sin datos previos.
 * La GUI elevada: reinicio como administrador y operaciones administrativas desde la interfaz.
 * La tasa de detección sobre malware real: requiere una VM aislada, nunca este equipo.

@@ -62,6 +62,8 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _rtTimer = new() { Interval = TimeSpan.FromSeconds(3) };
     private long _lastEventId;
     private bool _serviceSeen;
+    /// <summary>Protección en tiempo real efectivamente en marcha (no basta con que el servicio responda).</summary>
+    private bool _rtRunning;
     private string _rtSummary = "Comprobando…";
 
     private SantallaRuntime Rt => _rt ?? throw new InvalidOperationException("El motor aún se está iniciando");
@@ -232,11 +234,13 @@ public partial class MainWindow : Window
             ? ((Brush)FindResource("Bad"), $"{openThreats} amenaza(s) pendiente(s) de acción", "Revise el historial o la última lista de resultados y ponga en cuarentena lo detectado.")
             : outdated || available < engineCount - 1
                 ? ((Brush)FindResource("Warn"), "Atención requerida", outdated ? "Las firmas tienen más de 7 días: actualice." : "Algún motor de detección no está disponible.")
-                : _serviceSeen
+                : _rtRunning
                     ? ((Brush)FindResource("Good"), "Protección activa", "Servicio en tiempo real en ejecución; análisis bajo demanda con firmas, YARA, ClamAV y heurística.")
-                    : ((Brush)FindResource("Warn"), "Protección parcial: solo bajo demanda", "El servicio de tiempo real no responde. Instálelo o inícielo para la protección continua.");
+                    : ((Brush)FindResource("Warn"), "Protección parcial: solo bajo demanda", _serviceSeen
+                        ? "El servicio se está iniciando o algún monitor no arrancó; la protección en tiempo real aún no está activa."
+                        : "El servicio de tiempo real no responde. Instálelo o inícielo para la protección continua.");
 
-        CardProtection.Text = _serviceSeen || _sessionHost is not null ? "Tiempo real" : "Bajo demanda";
+        CardProtection.Text = _rtRunning ? "Tiempo real" : "Bajo demanda";
         CardProtectionSub.Text = _rtSummary;
         CardLastScan.Text = last is null ? "Nunca" : last.Started.ToLocalTime().ToString("g");
         CardLastScanSub.Text = last is null ? "" : $"{last.Kind}: {last.Files:N0} archivos, {last.Detections} detecciones";
@@ -249,7 +253,7 @@ public partial class MainWindow : Window
         CardVtSub.Text = $"Uso hoy {vt.UsedToday}/{vt.DailyQuota} · pendientes {vt.Pending}";
         CardEngines.Text = $"{available}/{engineCount} activos";
         CardEnginesSub.Text = string.Join(", ", unavailable.Select(n => n + " ✘"));
-        SideStatus.Text = openThreats > 0 ? $"⚠ {openThreats} amenaza(s)" : _serviceSeen ? "Protegido (tiempo real)" : "Protección parcial";
+        SideStatus.Text = openThreats > 0 ? $"⚠ {openThreats} amenaza(s)" : _rtRunning ? "Protegido (tiempo real)" : "Protección parcial";
         UpdateResources();
     }
 
@@ -316,6 +320,7 @@ public partial class MainWindow : Window
         }
         while (_rtEvents.Count > 1000) _rtEvents.RemoveAt(_rtEvents.Count - 1);
 
+        _rtRunning = status is { Running: true };
         RtStart.IsEnabled = !_serviceSeen && _sessionHost is null && !Rt.ReadOnly;
         RtStop.IsEnabled = _sessionHost is not null;
         if (status is { Running: true })
@@ -326,6 +331,13 @@ public partial class MainWindow : Window
                             $"analizados {status.FilesScanned:N0} · amenazas {status.Threats} · cola {status.QueueLength}" +
                             (status.Warnings.Count > 0 ? "\n" + string.Join("\n", status.Warnings) : "");
             _rtSummary = $"{status.FilesScanned:N0} analizados · {status.Threats} amenazas";
+        }
+        else if (status is { Starting: true })
+        {
+            RtHero.Background = (Brush)FindResource("Warn");
+            RtTitle.Text = "Protección en tiempo real iniciándose…";
+            RtDetail.Text = "El servicio está cargando firmas y arrancando los monitores. Aún no protege en tiempo real.";
+            _rtSummary = "Iniciándose";
         }
         else
         {

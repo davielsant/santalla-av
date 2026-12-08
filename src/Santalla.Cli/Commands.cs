@@ -438,7 +438,7 @@ public sealed class Commands(SantallaRuntime rt, Protection.ISantallaBackend bac
             return 0;
         }
         var s = r.Status!;
-        Console.WriteLine($"Servicio: {(s.Running ? "protección activa" : "detenida")} desde {s.StartedAt?.ToLocalTime():g} · raíces {s.WatchedRoots} · procesos: {s.ProcessMonitorMode}");
+        Console.WriteLine($"Servicio: {(s.Running ? "protección activa" : s.Starting ? "INICIÁNDOSE (aún no protege)" : "detenida")} desde {s.StartedAt?.ToLocalTime():g} · raíces {s.WatchedRoots} · procesos: {s.ProcessMonitorMode}");
         Console.WriteLine($"Persistencia {s.PersistenceMonitor} · Manipulación {s.TamperMonitor} · Ransomware {s.RansomwareGuard} ({s.Canaries} señuelos) · Red {s.NetworkMonitor}");
         Console.WriteLine($"Analizados {s.FilesScanned:N0} · amenazas {s.Threats} · cola {s.QueueLength}");
         foreach (var w in s.Warnings) Console.WriteLine("  ! " + w);
