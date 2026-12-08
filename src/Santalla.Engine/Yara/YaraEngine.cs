@@ -1,4 +1,4 @@
-using System.Security.Cryptography;
+﻿using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Santalla.Core.Abstractions;
@@ -186,7 +186,10 @@ public sealed partial class YaraEngine : IDetectionEngine
         return new Finding
         {
             Engine = Name,
-            Category = FindingCategory.Yara,
+            // Reglas de técnica genérica (meta category = "heuristic"): describen el mismo comportamiento que la heurística
+            // y no son una evidencia independiente; se suman al bloque heurístico con su tope.
+            Category = m.Meta.TryGetValue("category", out var cat) && cat.Equals("heuristic", StringComparison.OrdinalIgnoreCase)
+                ? FindingCategory.Heuristic : FindingCategory.Yara,
             RuleId = $"yara:{m.Rule}",
             Weight = Math.Clamp(weight, 0, 100),
             Confidence = confidence,

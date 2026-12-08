@@ -1,4 +1,4 @@
-using System.IO.Compression;
+﻿using System.IO.Compression;
 using System.Text;
 using Santalla.Core.Models;
 using Santalla.Engine;
@@ -105,8 +105,52 @@ public class EngineTests : IDisposable
         Encoding.ASCII.GetBytes("UPX0\0\0\0\0").CopyTo(bytes, sec);
         var t = TestEnv.Target(_env.File("factura.pdf.exe", bytes));
         var r = await new PeHeuristicEngine(rt.Db.Behavior).AnalyzeAsync([t], CancellationToken.None);
-        Assert.Contains(r[t], f => f.RuleId == "pe.packer_section");
+        Assert.Contains(r[t], f => f.RuleId == "pe.packer" && f.ThreatName == "Heur.PE.Packed.UPX");
         Assert.Contains(r[t], f => f.RuleId == "pe.double_extension");
+    }
+
+    /// <summary>Copia de notepad con la primera sección modificada (muestra sintética, nunca se ejecuta).</summary>
+    private static byte[] NotepadWithFirstSection(string? name = null, uint? orCharacteristics = null, uint? andCharacteristics = null)
+    {
+        var bytes = File.ReadAllBytes(Path.Combine(Environment.SystemDirectory, "notepad.exe"));
+        var lfanew = BitConverter.ToInt32(bytes, 0x3C);
+        var sec = lfanew + 24 + BitConverter.ToUInt16(bytes, lfanew + 4 + 16);
+        if (name is not null) Encoding.ASCII.GetBytes(name.PadRight(8, '\0')).CopyTo(bytes, sec);
+        var ch = BitConverter.ToUInt32(bytes, sec + 36);
+        if (orCharacteristics is { } o) ch |= o;
+        if (andCharacteristics is { } a) ch &= a;
+        BitConverter.GetBytes(ch).CopyTo(bytes, sec + 36);
+        return bytes;
+    }
+
+    [Fact]
+    public async Task Known_packer_symptoms_count_once_and_entry_point_in_non_executable_section_is_flagged()
+    {
+        using var rt = _env.Runtime();
+        var engine = new PeHeuristicEngine(rt.Db.Behavior);
+
+        // UPX identificado + sección W+X: solo cuenta el empaquetador, no sus síntomas.
+        var upx = TestEnv.Target(_env.File("upx.exe", NotepadWithFirstSection("UPX1", orCharacteristics: 0x80000000)));
+        var r1 = (await engine.AnalyzeAsync([upx], CancellationToken.None))[upx];
+        Assert.Contains(r1, f => f.RuleId == "pe.packer");
+        Assert.DoesNotContain(r1, f => f.RuleId is "pe.wx_section" or "pe.packing_symptoms");
+
+        // Sin permiso de ejecución ni marca de código en la sección del punto de entrada.
+        var noExec = TestEnv.Target(_env.File("noexec.exe", NotepadWithFirstSection(andCharacteristics: ~0x20000020u)));
+        var r2 = (await engine.AnalyzeAsync([noExec], CancellationToken.None))[noExec];
+        Assert.Contains(r2, f => f.RuleId == "pe.ep_not_executable");
+    }
+
+    [Fact]
+    public void Packer_detector_distinguishes_installers_from_packers()
+    {
+        var bytes = File.ReadAllBytes(Path.Combine(Environment.SystemDirectory, "notepad.exe"));
+        var withOverlay = bytes.Concat(Encoding.ASCII.GetBytes("....NullsoftInst....")).Concat(new byte[4096]).ToArray();
+        var pe = PeFile.TryParse(withOverlay)!;
+        Assert.True(pe.OverlaySize > 0);
+        var m = Assert.Single(PackerDetector.Detect(pe, withOverlay));
+        Assert.Equal(PackerKind.Installer, m.Kind);
+        Assert.Empty(PackerDetector.Detect(PeFile.TryParse(bytes)!, bytes));
     }
 
     [Fact]

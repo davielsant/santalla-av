@@ -131,6 +131,7 @@ public sealed class SantallaRuntime : IDisposable
         if (Db.Behavior.Count() == 0 || Db.Operational.GetMeta("BehaviorBaseline") != DefaultBehaviorRules.Version.ToString())
         {
             Db.Behavior.Upsert(DefaultBehaviorRules.All);
+            Db.Behavior.DisableMissing("santalla", DefaultBehaviorRules.All.Select(r => r.Id).ToList());
             Db.Operational.SetMeta("BehaviorBaseline", DefaultBehaviorRules.Version.ToString());
         }
 

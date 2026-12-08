@@ -1,4 +1,4 @@
-using System.Security.Cryptography;
+﻿using System.Security.Cryptography;
 using System.Text;
 using Santalla.Core.Models;
 using static Santalla.Data.SqliteDb;
@@ -58,6 +58,20 @@ public sealed class BehaviorStore(SqliteDb db)
         }
         tx.Commit();
         return n;
+    }
+
+    /// <summary>Desactiva las reglas de una fuente que ya no están en su conjunto actual (reglas retiradas o renombradas).</summary>
+    public int DisableMissing(string source, IReadOnlyCollection<string> currentIds)
+    {
+        var keep = currentIds.ToHashSet(StringComparer.Ordinal);
+        var stale = All().Where(r => r.Source == source && r.Enabled && !keep.Contains(r.Id)).Select(r => r.Id).ToList();
+        using var c = db.Open();
+        foreach (var id in stale)
+        {
+            using var cmd = Cmd(c, "UPDATE BehaviorRules SET Enabled=0, UpdatedAt=$now WHERE Id=$id", ("$id", id), ("$now", Now()));
+            cmd.ExecuteNonQuery();
+        }
+        return stale.Count;
     }
 
     public long Count()

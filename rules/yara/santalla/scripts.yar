@@ -39,6 +39,7 @@ rule Santalla_PS_Download_Execute
         description = "Script PowerShell que descarga y ejecuta en memoria"
         author = "Santalla AV"
         threat_name = "Trojan.PowerShell.Downloader"
+        category = "heuristic"
         severity = 55
         confidence = "0.8"
     strings:

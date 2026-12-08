@@ -1,4 +1,4 @@
-using Santalla.Core.Models;
+﻿using Santalla.Core.Models;
 using Santalla.Data;
 
 namespace Santalla.Engine.Heuristics;
@@ -11,7 +11,7 @@ namespace Santalla.Engine.Heuristics;
 /// </summary>
 public static class DefaultBehaviorRules
 {
-    public const int Version = 2;
+    public const int Version = 4;
     private const string Scripts = ".ps1,.psm1,.psd1,.bat,.cmd,.vbs,.vbe,.js,.jse,.wsf,.wsh,.hta,.lnk,.sct";
     private const string Notes = ".txt,.html,.htm,.hta,.rtf";
 
@@ -65,17 +65,33 @@ public static class DefaultBehaviorRules
         S("cred.lsass_dump", @"comsvcs(?:\.dll)?[^\r\n]*minidump|procdump[^\r\n]*lsass|out-minidump", 50, "Volcado de memoria de LSASS"),
 
         // --- Heurística PE (el patrón es el identificador de la comprobación en PeHeuristicEngine) ---
-        P("pe.packer_section", 20, "Sección de empaquetador conocido (UPX, ASPack, Themida, VMProtect…)"),
+        P("pe.packer", 12, "Empaquetado con un compresor conocido (UPX, MPRESS, ASPack…): habitual también en software legítimo"),
+        P("pe.protector", 18, "Protector u ofuscador (Themida, VMProtect, Enigma, ConfuserEx…): dificulta el análisis"),
+        P("pe.packing_symptoms", 25, "Varios síntomas de empaquetado sin empaquetador identificado (cuentan como una sola evidencia)"),
+        P("pe.bundler", 5, "Empaquetador de intérprete (PyInstaller, AutoIt): el código real va embebido"),
         P("pe.wx_section", 20, "Sección escribible y ejecutable"),
+        P("pe.section_name_anomaly", 10, "Varias secciones sin nombre o con nombre no imprimible"),
         P("pe.ep_outside_sections", 35, "Punto de entrada fuera de las secciones"),
+        P("pe.ep_in_headers", 30, "Punto de entrada dentro de las cabeceras"),
+        P("pe.ep_not_executable", 25, "Punto de entrada en una sección sin permiso de ejecución"),
         P("pe.ep_in_last_section", 15, "Punto de entrada en la última sección"),
         P("pe.high_entropy_code", 20, "Código con entropía muy alta (cifrado/empaquetado)"),
         P("pe.virtual_only_exec", 20, "Sección ejecutable sin datos en disco (stub de desempaquetado)"),
+        P("pe.size_mismatch", 10, "Sección ejecutable mucho mayor en memoria que en disco (desempaquetado en tiempo de ejecución)"),
+        P("pe.tls_callbacks", 10, "Callbacks TLS junto a indicios de empaquetado (código antes del punto de entrada)"),
         P("pe.few_imports", 15, "Muy pocas importaciones (típico de empaquetado)"),
+        P("pe.dynamic_api_resolution", 10, "Pocas importaciones y resolución dinámica de API"),
         P("pe.injection_apis", 30, "Combinación de API de inyección de código en otro proceso"),
+        P("pe.process_hollowing", 35, "Combinación de API de vaciado de procesos (process hollowing)"),
         P("pe.keylogger_apis", 10, "API típicas de captura de teclado"),
         P("pe.anti_debug", 8, "Varias comprobaciones anti-depuración"),
+        P("pe.anti_vm", 10, "Referencias a varias máquinas virtuales o sandboxes (evasión de análisis)"),
+        P("pe.lsass_dump", 40, "Volcado de memoria de LSASS (robo de credenciales)"),
+        P("pe.reflective_loader", 45, "Exporta ReflectiveLoader (carga reflexiva típica de Cobalt Strike/Metasploit)"),
         P("pe.overlay_high_entropy", 10, "Overlay grande con entropía alta y sin firma"),
+        P("pe.embedded_pe_overlay", 15, "Ejecutable embebido en el overlay (dropper)"),
+        P("pe.checksum_mismatch", 8, "Suma de comprobación PE incorrecta (binario modificado tras compilarse)"),
+        P("pe.unsigned_driver", 25, "Controlador de kernel sin firma"),
         P("pe.double_extension", 40, "Doble extensión engañosa (documento.pdf.exe)"),
         P("pe.malformed", 10, "Cabeceras PE anómalas"),
     ];
