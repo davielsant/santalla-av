@@ -12,7 +12,7 @@ Las bases de cada equipo se descargan **en ese equipo** desde la fuente original
 | 1 | ClamAV oficial `main.cvd` | 3 287 027 | Base histórica de Cisco Talos (ver desglose §1.1) | CDN oficial de ClamAV (freshclam) | Rara vez (versión 63, dic-2025) |
 | 2 | ClamAV oficial `daily.cvd` | 355 834 | Amenazas recientes; se publica varias veces al día | CDN oficial (freshclam) | Cada 1 h (máximo que permite el CDN) |
 | 3 | ClamAV oficial `bytecode.cvd` | 80 | Programas de detección (desempaquetadores, formatos complejos) | CDN oficial | Cada 1 h |
-| 4 | SaneSecurity (17 bases) | 11 168 | Macros Office maliciosas, URL maliciosas en documentos, adjuntos maliciosos, JS/archivos peligrosos dentro de comprimidos, hashes de malware y herramientas filtradas (HackingTeam) | Réplica pública de SaneSecurity | Cada 6 h |
+| 4 | SaneSecurity (17 bases) | 11 169 | Macros Office maliciosas, URL maliciosas en documentos, adjuntos maliciosos, JS/archivos peligrosos dentro de comprimidos, hashes de malware y herramientas filtradas (HackingTeam) | Réplica pública de SaneSecurity | Cada 6 h |
 | 5 | R-fx Linux Malware Detect (`rfxn.hdb`/`.ndb`) | 47 759 | Web shells PHP, malware de servidores Linux, kits de phishing | rfxn.com | Cada 6 h |
 | 6 | VirusShare | 43 319 290 | MD5 de muestras de malware conocidas (coincidencia exacta) | virusshare.com, 512 listas | Cada 24 h (solo listas nuevas) |
 | 7 | LOLDrivers | 2 229 | SHA-256 de drivers maliciosos (340) y vulnerables usados para "Bring Your Own Vulnerable Driver" (1 993 drivers en total con variantes) | loldrivers.io | Cada 24 h |

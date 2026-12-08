@@ -1,6 +1,6 @@
 ﻿# PROJECT_STATUS — Santalla AV
 
-Última actualización: 2026-12-07 · Versión 0.1.0 · Fase actual: **1–3 implementadas, 4 parcial**
+Última actualización: 2026-12-08 · Versión 0.1.0 · Fase actual: **1–3 implementadas, 4 parcial** · servicio instalado y en uso · 72 pruebas en verde
 
 Leyenda: ✅ implementado y probado · 🧪 implementado, prueba parcial · ⏳ pendiente · ❌ fuera de alcance de la fase
 
@@ -60,7 +60,7 @@ Leyenda: ✅ implementado y probado · 🧪 implementado, prueba parcial · ⏳ 
 | Tarea | Estado | Evidencia |
 |---|---|---|
 | VirusTotal y abuse.ch con la clave gratuita de cada equipo (sin plan de pago, sin servidor propio) | ✅ | se activan solos al configurar la clave; `FeedTests`, docs/VIRUSTOTAL.md |
-| ClamAV no oficiales (SaneSecurity + R-fx), validadas con clamscan antes de instalar | ✅ | 31 bases, 58 940 firmas |
+| ClamAV no oficiales (SaneSecurity + R-fx), validadas con clamscan antes de instalar | ✅ | 18 bases, 58 928 firmas (13 bases inútiles retiradas en la auditoría del 2026-12-08) |
 | VirusShare 43,3 M MD5 en conjunto binario ordenado (661 MB, búsqueda sin cargar en RAM) | ✅ | descarga real 21 min; `FeedTests` |
 | LOLDrivers (drivers maliciosos y vulnerables) | ✅ | 2 333 drivers |
 | YARA-Forge (Manager) con filtro de licencias por regla | 🧪 | probado con reglas de ejemplo; descarga real pendiente |
