@@ -169,7 +169,34 @@ public sealed partial class PeHeuristicEngine(BehaviorStore store) : PerFileEngi
         if (pe.IsDriver && !pe.HasSecurityDirectory)
             Hit("pe.unsigned_driver", "controlador de kernel sin firma incrustada");
 
-        return CollapsePackingSymptoms(findings, packed, rules);
+        return CollapseCapabilities(CollapsePackingSymptoms(findings, packed, rules), rules);
+    }
+
+    /// <summary>
+    /// Capacidades deducidas de las importaciones: indican qué PUEDE hacer el programa, no qué hace. Varias cuentan como
+    /// una sola evidencia con peso máximo (cygwin1.dll importa las API de process hollowing porque así implementa fork()).
+    /// </summary>
+    public static readonly HashSet<string> ImportCapabilities = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "pe.injection_apis", "pe.process_hollowing", "pe.keylogger_apis", "pe.anti_debug", "pe.anti_vm",
+    };
+
+    private List<Finding> CollapseCapabilities(List<Finding> findings, Dictionary<string, BehaviorRule> rules)
+    {
+        var caps = findings.Where(f => ImportCapabilities.Contains(f.RuleId)).ToList();
+        if (caps.Count < 2 || !rules.TryGetValue("pe.capabilities", out var rule)) return findings;
+        var rest = findings.Where(f => !ImportCapabilities.Contains(f.RuleId)).ToList();
+        rest.Add(new Finding
+        {
+            Engine = Name,
+            Category = FindingCategory.Heuristic,
+            RuleId = "pe.capabilities",
+            Weight = Math.Min(rule.Weight, caps.Sum(s => s.Weight)),
+            Description = rule.Description,
+            Evidence = Core.Validation.Clip(string.Join("; ", caps.Select(s => $"{s.RuleId[3..]}: {s.Evidence}")), 400),
+            ThreatName = caps.OrderByDescending(c => c.Weight).First().ThreatName,
+        });
+        return rest;
     }
 
     /// <summary>Indicios que son consecuencia directa de empaquetar un ejecutable: cuentan como UNA sola evidencia.</summary>

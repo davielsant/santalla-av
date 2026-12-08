@@ -91,6 +91,7 @@ public sealed class SantallaRuntime : IDisposable
             ClamAv,
             new PeHeuristicEngine(Db.Behavior),
             new ScriptHeuristicEngine(Db.Behavior),
+            new DocumentEngine(),
             new DigitalSignatureEngine(),
         ];
         Scanner = new ScanOrchestrator(Settings, Paths, Db, engines, [MalwareBazaar, VirusTotal], Scorer, Quarantine, Log);

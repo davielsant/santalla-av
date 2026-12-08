@@ -11,7 +11,7 @@ namespace Santalla.Engine.Heuristics;
 /// </summary>
 public static class DefaultBehaviorRules
 {
-    public const int Version = 5;
+    public const int Version = 6;
     private const string Scripts = ".ps1,.psm1,.psd1,.bat,.cmd,.vbs,.vbe,.js,.jse,.wsf,.wsh,.hta,.lnk,.sct,.py,.pyw";
     private const string Python = ".py,.pyw";
     private const string Notes = ".txt,.html,.htm,.hta,.rtf";
@@ -101,6 +101,7 @@ public static class DefaultBehaviorRules
         P("pe.dynamic_api_resolution", 10, "Pocas importaciones y resolución dinámica de API"),
         P("pe.injection_apis", 30, "Combinación de API de inyección de código en otro proceso"),
         P("pe.process_hollowing", 35, "Combinación de API de vaciado de procesos (process hollowing)"),
+        P("pe.capabilities", 30, "Varias capacidades peligrosas deducidas de las importaciones (cuentan como una sola evidencia)"),
         P("pe.keylogger_apis", 10, "API típicas de captura de teclado"),
         P("pe.anti_debug", 8, "Varias comprobaciones anti-depuración"),
         P("pe.anti_vm", 10, "Referencias a varias máquinas virtuales o sandboxes (evasión de análisis)"),
