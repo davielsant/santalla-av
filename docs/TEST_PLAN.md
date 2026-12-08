@@ -58,7 +58,9 @@ Resultado esperado (verificado el 2026-12-07):
 
 Desglose por motor (drivers): Authenticode 5,7 s · YARA 4,9 s · PE 0,8 s · hash 0,2 s. **Corrección:** el
 "ClamAV 1,7 s" medido entonces era erróneo: clamd estaba detenido y el motor no analizó. Medición correcta
-(clamscan, solo firmas oficiales, 150 drivers / 96 MB): 254 s. Ver PROJECT_STATUS, problema conocido 3.
+(clamscan, 150 drivers / 96 MB): solo oficiales 128–254 s según caché. A/B limpio (2026-12-08, dos carpetas de
+bases, orden A-B-B-A): oficiales 3 628 215 firmas 142/128 s; con no oficiales 3 686 963 firmas 143/135 s; 0 FP.
+Ver PROJECT_STATUS, problema conocido 3.
 Memoria: CLI/GUI ≈ 140 MB; clamd ≈ 960 MB con las bases oficiales completas.
 
 ## 4. Pipeline de inteligencia (Manager) — verificado con datos reales

@@ -106,8 +106,10 @@ Leyenda: ✅ implementado y probado · 🧪 implementado, prueba parcial · ⏳ 
    clientes; en el Manager los bloqueos dejan la regla *Proposed*). 5 reglas quedaron *Rejected* en la base de
    laboratorio antes de la corrección.
 2. EICAR escrito en disco lo elimina Defender; ClamAV se verificó con EICAR en memoria.
-3. **ClamAV es lento con PE grandes**: 254 s para 150 drivers (96 MB) con solo firmas oficiales (clamscan).
-   Las bases no oficiales no son la causa, salvo MiscreantPunch (×12, retirada del perfil por defecto).
+3. **ClamAV es lento con PE grandes**: 128–254 s para 150 drivers (96 MB) con solo firmas oficiales (clamscan;
+   varía con la caché de disco). A/B limpio del 2026-12-08 (carpetas de bases separadas, orden alterno):
+   oficiales 3 628 215 firmas → 142 s / 128 s; oficiales + 31 no oficiales 3 686 963 firmas → 143 s / 135 s;
+   0 detecciones en ambos. Las bases no oficiales no son la causa, salvo MiscreantPunch (×12, retirada del perfil por defecto).
    Mitigación: se omiten en ClamAV los archivos de `%WINDIR%` firmados por catálogo (opción
    `clamAv.skipWindowsCatalogSigned`). Corrección: el dato antiguo de "1,7 s" era erróneo (clamd detenido).
 4. Varios `clamd` simultáneos si se arrancaba otro mientras el primero cargaba firmas: corregido.
