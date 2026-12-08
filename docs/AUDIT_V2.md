@@ -1,0 +1,124 @@
+# AUDIT_V2 — Auditoría integral de Santalla AV (inicio del proyecto de evolución)
+
+Fecha: 2026-12-08 · Base auditada: `237a5ed` (etiqueta de recuperación **`v0.1.0-pre-v2`**, publicada en GitHub)
+Alcance: 13 proyectos .NET, 13 484 líneas de C#, 4 archivos de reglas YARA, 3 scripts PowerShell, 72 pruebas,
+la instalación real del servicio en este equipo y su `%ProgramData%\SantallaAV`.
+
+## 0. Cómo se hizo
+
+* Compilación limpia (`dotnet build --no-incremental`): **0 avisos, 0 errores**.
+* Pruebas con el servicio instalado y en marcha: **3 de 72 fallaban**. La causa estaba en las pruebas, no en el producto:
+  * Las pruebas escribían muestras simuladas en `%TEMP%\santalla-tests`.
+  * El servicio analiza `%TEMP%` para cualquier tipo de archivo, así que ponía esas muestras en cuarentena y dejaba archivos bloqueados.
+  * La regla del producto `Santalla_Lab_Simulated_Malware` detectaba esas muestras, e incluso las reglas compiladas temporales (`.yarc`) que creaban las pruebas.
+* **Corregido (commit `0bf0e80`).**
+  * Las pruebas usan ahora `.lab\test-runs`.
+  * Usan una regla YARA exclusiva de la suite (`Santalla_UnitTest_Marker`), que no se distribuye.
+  * Resultado: **72/72 en verde con el servicio en marcha**, sin contaminación de bases ni de la cuarentena reales.
+* Revisión manual de:
+  * permisos reales de `C:\ProgramData\SantallaAV` (`icacls`);
+  * cuenta del servicio, IPC, GUI, CLI, cuarentena, secretos, actualizador, extractor ZIP;
+  * resolución de binarios externos y fuentes de firmas.
+* Licencias de las fuentes: verificación de los términos vigentes en `COMMERCIAL_FEEDS.md`.
+
+## 1. Hallazgos de seguridad (por gravedad)
+
+| # | Gravedad | Hallazgo | Evidencia | Corrección (Fase A) |
+|---|---|---|---|---|
+| S1 | **Crítica** | **Escalada local a SYSTEM.** `settings.json` es modificable por cualquier usuario (`BUILTIN\Usuarios:(M)`). Contiene `yara.binDirectory` y `clamAv.binDirectory`, y el servicio (LocalSystem) ejecuta `yara64.exe`/`clamd.exe` desde esa carpeta. Un proceso sin privilegios puede apuntarla a un ejecutable propio. | `icacls C:\ProgramData\SantallaAV\settings.json`; `ToolLocator`/`YaraCli.Locate` | ACL de solo lectura para usuarios, y el servicio solo ejecuta binarios desde carpetas que no pueden escribir usuarios sin privilegios |
+| S2 | **Alta** | Las bases de firmas, YARA, comportamiento, operacional (lista blanca, exclusiones) y `clamav\` son modificables por cualquier usuario. Un malware sin privilegios puede ponerse en lista blanca, añadir exclusiones o borrar firmas. | `icacls …\db` → `Usuarios:(M)` | ACL restrictiva. La GUI y la CLI sin privilegios abren las bases en **solo lectura**; los cambios pasan por el servicio |
+| S3 | **Alta** | La GUI no es un cliente del servicio: crea su propio `SantallaRuntime` completo con la cuenta del usuario. Siembra reglas, compila YARA, puede arrancar `clamd` y escribe la configuración, la lista blanca y el historial directamente. | `MainWindow.OnLoaded` → `new SantallaRuntime()` | Modo cliente de solo lectura. Las escrituras privilegiadas se hacen por IPC autenticada |
+| S4 | Media | La IPC (`SantallaAV.Protection`) no identifica al llamante. Hoy solo expone lecturas, `update` y `scan`, pero cualquier usuario autenticado puede ver los eventos (rutas) de todos los usuarios y pedir que SYSTEM analice archivos que él no puede leer. | `ProtectionIpc.ServeAsync` | Identidad del cliente por la tubería (`RunAsClient`); comprobación de acceso con su identidad; órdenes administrativas solo con token de administrador elevado |
+| S5 | Media | `SelfRoots()` excluye del análisis `%LOCALAPPDATA%\SantallaAV`, carpeta escribible por el usuario: un malware podía esconderse allí. | `SantallaPaths.SelfRoots` | Excluir solo las carpetas protegidas por ACL (datos del servicio y programa) |
+| S6 | Media | `QuarantineVault.Restore` escribe en cualquier ruta con la identidad del proceso. Como servicio sería una primitiva de escritura arbitraria si se expusiera a usuarios. No valida *junctions*/enlaces en la ruta de destino. | `QuarantineVault.Restore` | Restauración solo para administradores; rechazo de destinos con puntos de reanálisis |
+| S7 | Baja | Los registros contienen texto con codificación doble (`cachÃƒÂ©`). | `logs\*.log` | Pendiente de verificar el origen (consola frente a archivo) |
+| S8 | Baja | Los señuelos de ransomware ajenos (cualquier archivo con el prefijo de señuelo) generan una alerta crítica al modificarse en cualquier unidad. Las pruebas que simulan ransomware la disparan en el servicio real. | log del servicio, `.lab\test-runs` | Aceptable (solo alerta). Documentado |
+
+## 2. Clasificación de capacidades
+
+Leyenda:
+1. Implementada y comprobada.
+2. Implementada, pero sin pruebas suficientes.
+3. Parcialmente implementada.
+4. Simulada o incompleta.
+5. Ausente.
+6. Técnicamente inviable sin costos adicionales.
+7. Con problemas de licencia o comercialización.
+
+| Área | Capacidad | Clase | Nota |
+|---|---|---|---|
+| Motor | Hash SHA-256/SHA-1/MD5 en una pasada | 1 | `EngineTests` |
+| Motor | Firmas de hash propias + lista negra/blanca | 1 | `ScanIntegrationTests` |
+| Motor | YARA 4.6 (CLI por lotes, reglas compiladas) | 1 | Reglas propias y validadas |
+| Motor | ClamAV (clamd en proceso separado, INSTREAM) | 1 / **7** | GPL-2.0: ver `COMMERCIALIZATION.md`. Lento con PE grandes (128–254 s / 150 drivers) |
+| Motor | Heurística de scripts (33 reglas regex) | 1 | Sin AMSI, sin desofuscación |
+| Motor | Heurística PE (13 comprobaciones) | 1 | Sin análisis de importaciones, TLS, overlay detallado ni *rich header* (Fase B) |
+| Motor | Authenticode (incrustada y catálogo) | 1 | |
+| Motor | ZIP anidado con límites | 1 | ZIP cifrado, RAR y 7z sin inspección propia (solo ClamAV) |
+| Motor | Puntuación probabilística, 4 veredictos, corroboración para firmados | 1 | `ScoringTests` |
+| Motor | Caché de veredictos invalidada por versión | 1 | |
+| Motor | Desempaquetado, emulación | 5 | Fase B: identificación de empaquetadores. La emulación queda fuera de alcance |
+| Cuarentena | AES-256-GCM + DPAPI, ACL, verificación, restauración | 1 | Restauración sin validar enlaces (S6) |
+| Inteligencia | ClamAV oficial (freshclam) | 1 | |
+| Inteligencia | SaneSecurity (17 bases) | 1 / **7** | Licencia por revisar |
+| Inteligencia | R-fx | 1 / **7** | GPL-2.0 sobre datos |
+| Inteligencia | VirusShare (43,3 M MD5) | 1 / **7** | Hashes exactos, no firmas genéricas; términos por revisar |
+| Inteligencia | LOLDrivers | 1 | |
+| Inteligencia | YARAify con filtro de licencia por regla | 1 | |
+| Inteligencia | YARA-Forge | 2 | Descarga real pendiente |
+| Inteligencia | Feodo | 1 | |
+| Inteligencia | MalwareBazaar / ThreatFox / URLhaus | 2 / **7** | Sin clave; uso comercial "puede requerir" suscripción |
+| Inteligencia | VirusTotal (API pública) | 2 / **7** | Sin clave; la API pública no admite uso en productos comerciales |
+| Inteligencia | Pipeline Manager: validación YARA, aprobación humana, paquetes ECDSA, delta, rollback | 1 | `UpdateTests`, `YaraPipelineTests` |
+| Protección | Servicio Windows (LocalSystem, autoinicio, reinicio ante fallo) | 2 | Instalado. **Reinicio del equipo sin probar** |
+| Protección | Tiempo real (FileSystemWatcher, todas las unidades fijas) | 1 | Modo usuario: actúa tras escribirse el archivo |
+| Protección | Procesos (WMI, padre-hijo) | 2 | Puede perder procesos muy breves; ETW en Fase C |
+| Protección | Persistencia (Run, Winlogon, tareas, servicios) | 1 | |
+| Protección | Manipulación (Defender, UAC, cortafuegos) — solo alerta | 2 | |
+| Protección | Ransomware: señuelos + tasa de cambios | 1 | |
+| Protección | Red: conexiones a C2 conocidos | 2 | |
+| Protección | AMSI | 5 | Fase C |
+| Protección | ETW | 5 | Fase C |
+| Protección | Escaneo de memoria | 5 | Fase C |
+| Protección | Minifiltro de kernel | **6** | Necesita firma de Microsoft mediante cuenta de Partner Center con certificado EV (de pago) |
+| Avanzado | Autoenriquecimiento VT/MB | 2 | Sin clave real |
+| Avanzado | Generador asistido de reglas YARA | 1 | |
+| Avanzado | IOC search/fp, correlación | 2 | Sin pruebas automatizadas |
+| ML | Modelo local | 5 | Fase D |
+| IA | Protección de herramientas de IA, MCP, modelos, prompt injection | 5 | Fase E |
+| Producto | Distribución autocontenida | 1 | 318 MB |
+| Producto | Instalador PowerShell | 2 | Sin reparación, actualización con detección de versión, registro ni recuperación |
+| Producto | Desinstalador | 2 | **Nunca ejecutado** |
+| Producto | Firma Authenticode de ejecutables | **6** | Certificado de pago. Alternativa: SHA-256 publicados + manifiesto firmado |
+| Producto | Políticas firmadas | 1 | |
+| Producto | Licencias propias offline | 5 | Fase F |
+| Producto | Registro en Windows Security Center | **6** | Requiere ser miembro de MVI (acuerdo con Microsoft), además del minifiltro firmado y ELAM |
+| GUI | 12 secciones | 2 | Solo hay pruebas automatizadas del panel principal y de congelamiento |
+| Seguridad | ACL de ProgramData | **3** | Solo están restringidas la cuarentena y los secretos (S1, S2) |
+| Seguridad | IPC autenticada | 3 | S4 |
+
+## 3. Dependencias
+
+| Paquete | Licencia | Comentario |
+|---|---|---|
+| Microsoft.Data.Sqlite 10.0.15, SQLitePCLRaw 2.1.14 | MIT / Apache-2.0 / dominio público | OK |
+| Microsoft.Extensions.Hosting.WindowsServices, System.Management, ProtectedData 10.0.15 | MIT | OK |
+| xunit 2.9.3, Test.Sdk 17.14.1 | Apache-2.0 / MIT | Solo desarrollo |
+| YARA 4.6 (binarios) | BSD-3-Clause | OK; incluir el aviso de copyright |
+| ClamAV 1.5.5 (binarios) | GPL-2.0 | Proceso separado. Para distribuirlo: oferta del código fuente o instalación independiente |
+
+No hay dependencias de pago. No hay telemetría externa.
+
+## 4. Decisiones que se derivan de la auditoría
+
+1. Fase A prioriza S1–S6 sobre cualquier nueva capacidad.
+2. El número de firmas deja de ser indicador de calidad: ver `COMMERCIAL_FEEDS.md` y el perfil comercial.
+3. Las fuentes de clase 7 se mueven a un perfil "investigación personal" que no está activo en el perfil comercial por defecto.
+
+## 5. Seguimiento
+
+Cada corrección se refleja en este documento con su commit y su prueba.
+
+| Hallazgo | Estado | Commit | Prueba |
+|---|---|---|---|
+| Contaminación de pruebas | ✅ corregido | `0bf0e80` | 72/72 con el servicio en marcha |

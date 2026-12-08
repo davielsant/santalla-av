@@ -10,7 +10,26 @@ public static class ToolLocator
     /// Busca <paramref name="exe"/> en: directorio configurado → {app}\tools\{sub} →
     /// directorios padres\tools\{sub} (entorno de desarrollo).
     /// </summary>
-    public static string? Find(string? configuredDir, string sub, string exe)
+    public static string? Find(string? configuredDir, string sub, string exe) => Trusted(FindAny(configuredDir, sub, exe));
+
+    /// <summary>Binarios rechazados por no estar en una ubicación protegida (para diagnóstico).</summary>
+    public static IReadOnlyCollection<string> Rejected => _rejected.Values.ToList();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _rejected = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Un proceso privilegiado (servicio SYSTEM, administrador elevado) solo ejecuta binarios que un usuario sin
+    /// privilegios no puede sustituir: si no, cualquier usuario podría ejecutar código como SYSTEM.
+    /// </summary>
+    private static string? Trusted(string? exe)
+    {
+        if (exe is null || !Core.PathSecurity.IsPrivilegedProcess()) return exe;
+        var why = Core.PathSecurity.Explain(exe);
+        if (why is null) return exe;
+        _rejected[exe] = $"{exe} rechazado: {why}";
+        return null;
+    }
+
+    private static string? FindAny(string? configuredDir, string sub, string exe)
     {
         if (!string.IsNullOrWhiteSpace(configuredDir))
         {

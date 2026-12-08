@@ -58,6 +58,7 @@ public sealed class SantallaRuntime : IDisposable
 
         YaraCli = YaraCli.Locate(Settings.Yara.BinDirectory);
         if (YaraCli is null) Log.Warn("YARA no encontrado (yara64.exe/yarac64.exe): el motor YARA queda desactivado");
+        foreach (var r in ToolLocator.Rejected) Log.Error("Binario externo no confiable: " + r);
         Yara = new YaraEngine(YaraCli, Db.Yara, Paths, Settings.Yara, Log);
         ClamAv = new ClamAvEngine(Settings.ClamAv);
         ClamAvManager = new ClamAvManager(Settings.ClamAv, Paths, Log);

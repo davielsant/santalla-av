@@ -97,6 +97,8 @@ public sealed class QuarantineVault : IQuarantine
         var e = _store.GetQuarantine(id) ?? throw new KeyNotFoundException($"Entrada de cuarentena {id} inexistente");
         if (e.State != "Quarantined") throw new InvalidOperationException($"La entrada {id} está en estado {e.State}");
         var target = Path.GetFullPath(alternatePath ?? e.OriginalPath);
+        // Un proceso privilegiado no debe escribir a través de enlaces que un usuario haya colocado en la ruta.
+        if (Core.PathSecurity.ValidateWriteTarget(target) is { } bad) throw new IOException($"Destino de restauración rechazado: {bad}");
         if (File.Exists(target) && !overwrite) throw new IOException($"Ya existe {target}; use la opción de sobrescribir o una ruta alternativa");
 
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);

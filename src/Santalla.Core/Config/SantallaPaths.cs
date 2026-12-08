@@ -43,16 +43,20 @@ public sealed class SantallaPaths
     }
 
     /// <summary>
-    /// Directorios propios de Santalla en este equipo (datos y programa). Nunca se analizan: contienen reglas
-    /// compiladas y bases de firmas que, por definición, incluyen fragmentos de malware.
+    /// Directorios propios de Santalla que nunca se analizan: contienen reglas compiladas y bases de firmas que, por
+    /// definición, incluyen fragmentos de malware. Una carpeta solo se excluye entera si un usuario sin privilegios
+    /// no puede escribir en ella (instalación con ACL); si no (modo independiente/desarrollo), solo se excluyen las
+    /// subcarpetas de datos para no regalar a un malware un escondite que nunca se analiza.
     /// </summary>
-    public IReadOnlyList<string> SelfRoots() =>
-    [
-        Root,
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SantallaAV"),
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SantallaAV"),
-        AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar),
-    ];
+    public IReadOnlyList<string> SelfRoots()
+    {
+        var list = new List<string>();
+        if (PathSecurity.IsAdminOnlyWritable(Root)) list.Add(Root);
+        else list.AddRange([Db, Rules, HashSets, Quarantine, Updates, Path.Combine(Root, "clamav")]);
+        var program = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
+        if (PathSecurity.IsAdminOnlyWritable(program)) list.Add(program);
+        return list;
+    }
 
     public void EnsureCreated()
     {
