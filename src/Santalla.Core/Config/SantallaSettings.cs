@@ -48,6 +48,17 @@ public sealed class SantallaSettings
         return s.ApplyLicensing();
     }
 
+    /// <summary>Lectura sin efectos secundarios (cliente sin permiso de escritura): no crea ni migra el archivo.</summary>
+    public static SantallaSettings LoadReadOnly(string path)
+    {
+        if (!File.Exists(path)) return new SantallaSettings().ApplyLicensing();
+        var text = File.ReadAllText(path);
+        var s = JsonSerializer.Deserialize<SantallaSettings>(text, JsonOptions) ?? new SantallaSettings();
+        if (System.Text.Json.Nodes.JsonNode.Parse(text) is System.Text.Json.Nodes.JsonObject o && !o.ContainsKey("licensing"))
+            s.Licensing.Profile = UsageProfile.PersonalResearch;
+        return s.ApplyLicensing();
+    }
+
     /// <summary>Marca (sin guardar) las fuentes que el perfil de uso no permite; los motores y fuentes lo consultan.</summary>
     public SantallaSettings ApplyLicensing()
     {

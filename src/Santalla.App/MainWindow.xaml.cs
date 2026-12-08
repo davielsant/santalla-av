@@ -46,6 +46,9 @@ public sealed record IncidentView(DateTimeOffset At, string VerdictText, int Sco
 public partial class MainWindow : Window
 {
     private SantallaRuntime? _rt;
+    /// <summary>Con el servicio instalado, toda modificación se pide al servicio; la GUI solo lee las bases.</summary>
+    private Protection.ISantallaBackend? _backend;
+    private long _scanJob;
     private readonly ObservableCollection<ScanRow> _scanRows = [];
     private CancellationTokenSource? _scanCts;
     private ScanKind _scanKind = ScanKind.Quick;
@@ -62,6 +65,34 @@ public partial class MainWindow : Window
     private string _rtSummary = "Comprobando…";
 
     private SantallaRuntime Rt => _rt ?? throw new InvalidOperationException("El motor aún se está iniciando");
+    private Protection.ISantallaBackend Backend => _backend ?? throw new InvalidOperationException("El motor aún se está iniciando");
+
+    /// <summary>Configuración vigente: en modo cliente se relee del archivo que mantiene el servicio.</summary>
+    private SantallaSettings CurrentSettings() => Rt.ReadOnly ? SantallaSettings.LoadReadOnly(Rt.Paths.SettingsFile) : Rt.Settings;
+
+    /// <summary>Muestra el resultado de una operación; si faltan privilegios ofrece reiniciar como administrador.</summary>
+    private bool Report(Protection.OpResult r, string title)
+    {
+        if (r.Ok) { Notify(r.Message, false); return true; }
+        if (r.NeedsElevation)
+        {
+            if (MessageBox.Show(this, r.Message + "\n\n¿Reiniciar Santalla AV como administrador?", title, MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
+                RestartElevated();
+            return false;
+        }
+        MessageBox.Show(this, r.Message, title, MessageBoxButton.OK, MessageBoxImage.Warning);
+        return false;
+    }
+
+    private void RestartElevated()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = true, Verb = "runas" });
+            Close();
+        }
+        catch (System.ComponentModel.Win32Exception) { /* el usuario canceló el UAC */ }
+    }
 
     public MainWindow()
     {
@@ -76,7 +107,7 @@ public partial class MainWindow : Window
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         SideStatus.Text = "Cargando motores…";
-        _rt = await Task.Run(() => new SantallaRuntime());
+        (_rt, _backend) = await Task.Run(Protection.ClientRuntime.Create);
         _rt.Log.Line += line => Dispatcher.BeginInvoke(() => AppendLog(line));
         _tray = new System.Windows.Forms.NotifyIcon
         {
@@ -86,13 +117,15 @@ public partial class MainWindow : Window
         };
         _tray.DoubleClick += (_, _) => { Show(); WindowState = WindowState.Normal; Activate(); };
 
-        await Task.Run(async () =>
-        {
-            if (_rt.Settings.ClamAv.Enabled && _rt.ClamAvManager.IsInstalled)
-                await _rt.ClamAvManager.EnsureDaemonAsync(_rt.ClamAv.Client, CancellationToken.None);
-            _rt.ClamAv.Probe(force: true);
-            await _rt.Yara.EnsureCompiledAsync(CancellationToken.None);
-        });
+        // En modo cliente los motores los mantiene el servicio (clamd, reglas compiladas): la GUI no los arranca.
+        if (!_rt.ReadOnly)
+            await Task.Run(async () =>
+            {
+                if (_rt.Settings.ClamAv.Enabled && _rt.ClamAvManager.IsInstalled)
+                    await _rt.ClamAvManager.EnsureDaemonAsync(_rt.ClamAv.Client, CancellationToken.None);
+                _rt.ClamAv.Probe(force: true);
+                await _rt.Yara.EnsureCompiledAsync(CancellationToken.None);
+            });
         _lastCpu = Process.GetCurrentProcess().TotalProcessorTime;
         _lastCpuAt = DateTime.UtcNow;
         _resourceTimer.Tick += (_, _) => UpdateResources();
@@ -177,7 +210,7 @@ public partial class MainWindow : Window
                     Unavailable: engines.Where(x => !x.IsAvailable).Select(x => x.Name).ToList(),
                     Malicious: malicious,
                     Suspicious: Rt.Db.Operational.CountIncidents(Verdict.Suspicious) - malicious,
-                    Quarantined: Rt.Quarantine.List().Count,
+                    Quarantined: Backend.QuarantineListAsync().GetAwaiter().GetResult().Count,
                     Last: Rt.Db.Operational.ScanHistory(1).FirstOrDefault(),
                     Vt: Rt.VirusTotal.Status(),
                     OpenThreats: Rt.Db.Operational.Incidents(500).Where(i => i.Verdict == Verdict.Malicious && i.Status == "Open").Select(i => i.Sha256).Distinct().Count());
@@ -199,7 +232,9 @@ public partial class MainWindow : Window
             ? ((Brush)FindResource("Bad"), $"{openThreats} amenaza(s) pendiente(s) de acción", "Revise el historial o la última lista de resultados y ponga en cuarentena lo detectado.")
             : outdated || available < engineCount - 1
                 ? ((Brush)FindResource("Warn"), "Atención requerida", outdated ? "Las firmas tienen más de 7 días: actualice." : "Algún motor de detección no está disponible.")
-                : ((Brush)FindResource("Good"), "Su equipo está protegido bajo demanda", "Análisis local con firmas, YARA, ClamAV y heurística. La protección en tiempo real llegará en la Fase 2.");
+                : _serviceSeen
+                    ? ((Brush)FindResource("Good"), "Protección activa", "Servicio en tiempo real en ejecución; análisis bajo demanda con firmas, YARA, ClamAV y heurística.")
+                    : ((Brush)FindResource("Warn"), "Protección parcial: solo bajo demanda", "El servicio de tiempo real no responde. Instálelo o inícielo para la protección continua.");
 
         CardProtection.Text = _serviceSeen || _sessionHost is not null ? "Tiempo real" : "Bajo demanda";
         CardProtectionSub.Text = _rtSummary;
@@ -214,7 +249,7 @@ public partial class MainWindow : Window
         CardVtSub.Text = $"Uso hoy {vt.UsedToday}/{vt.DailyQuota} · pendientes {vt.Pending}";
         CardEngines.Text = $"{available}/{engineCount} activos";
         CardEnginesSub.Text = string.Join(", ", unavailable.Select(n => n + " ✘"));
-        SideStatus.Text = openThreats > 0 ? $"⚠ {openThreats} amenaza(s)" : "Protegido (bajo demanda)";
+        SideStatus.Text = openThreats > 0 ? $"⚠ {openThreats} amenaza(s)" : _serviceSeen ? "Protegido (tiempo real)" : "Protección parcial";
         UpdateResources();
     }
 
@@ -281,7 +316,7 @@ public partial class MainWindow : Window
         }
         while (_rtEvents.Count > 1000) _rtEvents.RemoveAt(_rtEvents.Count - 1);
 
-        RtStart.IsEnabled = !_serviceSeen && _sessionHost is null;
+        RtStart.IsEnabled = !_serviceSeen && _sessionHost is null && !Rt.ReadOnly;
         RtStop.IsEnabled = _sessionHost is not null;
         if (status is { Running: true })
         {
@@ -323,8 +358,8 @@ public partial class MainWindow : Window
     private async void OnFeedsNow(object sender, RoutedEventArgs e)
     {
         Notify("Actualizando fuentes de firmas en segundo plano (VirusShare puede tardar varios minutos)…", false);
-        var results = await Task.Run(() => Rt.Feeds.RunDueAsync(force: false, only: null, CancellationToken.None));
-        Notify(results.Count == 0 ? "Todas las fuentes están al día." : string.Join(" · ", results.Select(r => $"{r.Feed}: {(r.Result.Ok ? "ok" : "error")}")), results.Any(r => !r.Result.Ok));
+        var r = await Backend.RunFeedsAsync(force: false);
+        Notify(r.Message, !r.Ok);
         await RefreshRealtimeAsync();
         RefreshIntel();
     }
@@ -362,13 +397,7 @@ public partial class MainWindow : Window
     private async void OnStartScan(object sender, RoutedEventArgs e)
     {
         if (_scanCts is not null) return;
-        var paths = _scanKind switch
-        {
-            ScanKind.Full => ScanLocations.FullScan(),
-            ScanKind.Custom => _customPaths,
-            _ => await Task.Run(ScanLocations.QuickScan),
-        };
-        if (paths.Count == 0) { Notify("Seleccione al menos una carpeta o archivo.", false); return; }
+        if (_scanKind == ScanKind.Custom && _customPaths.Count == 0) { Notify("Seleccione al menos una carpeta o archivo.", false); return; }
 
         _scanRows.Clear();
         ScanDetail.Text = "";
@@ -376,33 +405,41 @@ public partial class MainWindow : Window
         ScanStart.IsEnabled = false;
         ScanCancel.IsEnabled = true;
         ScanProgressBar.IsIndeterminate = true;
-        var useRep = ScanUseReputation.IsChecked == true;
-        var request = new ScanRequest
-        {
-            Kind = _scanKind,
-            Paths = paths,
-            UseReputation = useRep,
-            OnResult = r =>
-            {
-                if (r.Assessment.Verdict >= Verdict.Suspicious || (r.Assessment.Verdict == Verdict.Unknown && r.Target.ContainerPath is null))
-                    Dispatcher.BeginInvoke(() => _scanRows.Add(new ScanRow(r)));
-            },
-        };
-        var progress = new Progress<ScanProgress>(p => ScanProgressText.Text = $"{p.FilesScanned:N0} archivos · {p.Detections} detecciones · {p.CurrentFile}");
         try
         {
-            var s = await Task.Run(() => Rt.Scanner.ScanAsync(request, progress, _scanCts.Token));
-            var mal = s.Detections.Count(d => d.Assessment.Verdict == Verdict.Malicious);
-            var sus = s.Detections.Count(d => d.Assessment.Verdict == Verdict.Suspicious);
-            ScanProgressText.Text = $"{(s.Cancelled ? "Cancelado" : "Terminado")}: {s.FilesScanned:N0} archivos en {(s.Finished - s.Started).TotalSeconds:F0} s · {mal} maliciosos · {sus} sospechosos · {s.Unknown} desconocidos · {s.Errors} sin acceso";
-            Notify(mal + sus > 0
-                ? $"Análisis terminado: {mal} amenaza(s) maliciosa(s) y {sus} sospechosa(s). Revise la lista y decida la acción."
-                : "Análisis terminado sin amenazas detectadas.", mal > 0);
+            // Con servicio, el análisis lo hace el servicio con los motores ya cargados y solo sobre archivos que este
+            // usuario puede leer; sin servicio, esta misma instancia.
+            _scanJob = await Backend.StartScanAsync(_scanKind, _scanKind == ScanKind.Custom ? _customPaths : null, ScanUseReputation.IsChecked == true);
+            var index = 0;
+            while (true)
+            {
+                var s = await Backend.PollScanAsync(_scanJob, index);
+                if (s is null) { Notify("El análisis dejó de responder.", true); break; }
+                foreach (var r in s.Results) _scanRows.Add(new ScanRow(r));
+                index = s.NextIndex;
+                ScanProgressText.Text = $"{s.FilesScanned:N0} archivos · {s.Detections} detecciones · {s.CurrentFile}";
+                if (s.Done)
+                {
+                    if (s.Error is not null) { Notify("El análisis falló: " + s.Error, true); break; }
+                    var sum = s.Summary!;
+                    ScanProgressText.Text = $"{(sum.Cancelled ? "Cancelado" : "Terminado")}: {sum.Files:N0} archivos en {sum.Seconds:F0} s · {sum.Malicious} maliciosos · {sum.Suspicious} sospechosos · {sum.Unknown} desconocidos · {sum.Errors} sin acceso";
+                    Notify(sum.Malicious + sum.Suspicious > 0
+                        ? $"Análisis terminado: {sum.Malicious} amenaza(s) maliciosa(s) y {sum.Suspicious} sospechosa(s). Revise la lista y decida la acción."
+                        : "Análisis terminado sin amenazas detectadas.", sum.Malicious > 0);
+                    break;
+                }
+                if (s.Results.Count == 0) await Task.Delay(500);
+            }
+        }
+        catch (InvalidOperationException ex)
+        {
+            Notify(ex.Message, true);
         }
         finally
         {
             _scanCts.Dispose();
             _scanCts = null;
+            _scanJob = 0;
             ScanStart.IsEnabled = true;
             ScanCancel.IsEnabled = false;
             ScanProgressBar.IsIndeterminate = false;
@@ -410,7 +447,10 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnCancelScan(object sender, RoutedEventArgs e) => _scanCts?.Cancel();
+    private async void OnCancelScan(object sender, RoutedEventArgs e)
+    {
+        if (_scanJob != 0) await Backend.CancelScanAsync(_scanJob);
+    }
 
     private void OnScanSelection(object sender, SelectionChangedEventArgs e)
     {
@@ -427,39 +467,29 @@ public partial class MainWindow : Window
                           (r.Reputation is { Found: true } rep ? $"\n\n{rep.Source}: {rep.Malicious}/{rep.EnginesTotal} detecciones, etiqueta {rep.ThreatLabel}" : "");
     }
 
-    private void OnQuarantineSelected(object sender, RoutedEventArgs e)
+    private async void OnQuarantineSelected(object sender, RoutedEventArgs e)
     {
         var ok = 0;
         foreach (var row in ScanGrid.SelectedItems.Cast<ScanRow>().Where(r => r.Result.QuarantineId is null && r.Result.Target.ContainerPath is null).ToList())
         {
-            try
-            {
-                var q = Rt.Quarantine.Isolate(row.Result.Target.PhysicalPath, row.Result.Target.Hashes.Sha256,
-                    $"Acción del usuario: {row.VerdictText} ({row.Score})", row.Threat);
-                row.Result.QuarantineId = q.Id;
-                Rt.Db.Operational.ResolveIncidents(row.Result.Target.Hashes.Sha256, "Quarantine", "Quarantined");
-                ok++;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
-            {
-                MessageBox.Show(this, $"{row.Path}\n\n{ex.Message}", "No se pudo aislar", MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
+            var r = await Backend.QuarantineAsync(row.Result.Target.PhysicalPath, row.Result.Target.Hashes.Sha256,
+                $"{row.VerdictText} ({row.Score})", row.Threat);
+            if (r.Ok) { row.Result.QuarantineId = -1; ok++; }
+            else MessageBox.Show(this, $"{row.Path}\n\n{r.Message}", "No se pudo aislar", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
         ScanGrid.Items.Refresh();
         Notify($"{ok} archivo(s) puestos en cuarentena.", false);
         RefreshDashboard();
     }
 
-    private void OnWhitelistSelected(object sender, RoutedEventArgs e)
+    private async void OnWhitelistSelected(object sender, RoutedEventArgs e)
     {
         var rows = ScanGrid.SelectedItems.Cast<ScanRow>().ToList();
         if (MessageBox.Show(this, $"¿Marcar {rows.Count} archivo(s) como falso positivo? Sus hashes no volverán a detectarse.",
                 "Lista blanca", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         foreach (var r in rows)
-        {
-            Rt.Db.Operational.AddWhitelist(r.Result.Target.Hashes.Sha256, $"Falso positivo marcado por el usuario: {r.Threat}");
-            Rt.Log.Audit("WHITELIST_ADD", $"{r.Result.Target.Hashes.Sha256} {r.Path}");
-        }
+            if (!Report(await Backend.WhitelistAsync(r.Result.Target.Hashes.Sha256, $"Falso positivo marcado por el usuario: {r.Threat} ({r.Path})", add: true), "Lista blanca"))
+                return;
         Notify($"{rows.Count} archivo(s) añadidos a la lista blanca.", false);
     }
 
@@ -475,11 +505,13 @@ public partial class MainWindow : Window
 
     // ================= Cuarentena =================
 
-    private void RefreshQuarantine()
+    private async void RefreshQuarantine()
     {
         if (_rt is null) return;
-        QuarantineGrid.ItemsSource = Rt.Quarantine.List().Select(q => q with { QuarantinedAt = q.QuarantinedAt.ToLocalTime() }).ToList();
-        QuarantineHint.Text = $"Archivos aislados y cifrados (AES-256-GCM) en {Rt.Paths.Quarantine}. Acceso: {Rt.Quarantine.AclDescription}. No pueden ejecutarse desde la cuarentena.";
+        var list = await Backend.QuarantineListAsync();
+        QuarantineGrid.ItemsSource = list.Select(q => q with { QuarantinedAt = q.QuarantinedAt.ToLocalTime() }).ToList();
+        QuarantineHint.Text = $"Archivos aislados y cifrados (AES-256-GCM) en {Rt.Paths.Quarantine}, accesibles solo para SYSTEM y Administradores. " +
+                              "No pueden ejecutarse desde la cuarentena. Restaurar o eliminar requiere un administrador.";
     }
 
     private QuarantineEntry? SelectedQuarantine() => QuarantineGrid.SelectedItem as QuarantineEntry;
@@ -493,40 +525,31 @@ public partial class MainWindow : Window
         if (dlg.ShowDialog(this) == true) Restore(dlg.FileName);
     }
 
-    private void Restore(string? alternate)
+    private async void Restore(string? alternate)
     {
         if (SelectedQuarantine() is not { } q) return;
         if (MessageBox.Show(this, $"Va a restaurar un archivo detectado como {q.ThreatName ?? "amenaza"}:\n{q.OriginalPath}\n\nRestaure solo si está seguro de que es un falso positivo. ¿Continuar?",
                 "Restaurar", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
-        try
-        {
-            var path = Rt.Quarantine.Restore(q.Id, alternate);
-            var wl = MessageBox.Show(this, $"Restaurado en:\n{path}\n\n¿Añadirlo a la lista blanca para que no vuelva a detectarse?", "Restaurado",
-                MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
-            if (wl) Rt.Db.Operational.AddWhitelist(q.Sha256, "restaurado desde cuarentena por el usuario");
-        }
-        catch (Exception ex) when (ex is IOException or InvalidOperationException or System.Security.Cryptography.CryptographicException or UnauthorizedAccessException)
-        {
-            MessageBox.Show(this, ex.Message, "No se pudo restaurar", MessageBoxButton.OK, MessageBoxImage.Error);
-        }
+        var wl = MessageBox.Show(this, "¿Añadirlo también a la lista blanca para que no vuelva a detectarse?", "Restaurar",
+            MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
+        var r = await Backend.RestoreAsync(q.Id, alternate, wl);
+        if (Report(r, "Restaurar")) Notify("Restaurado en " + r.Message, false);
         RefreshQuarantine();
     }
 
-    private void OnDeleteQuarantine(object sender, RoutedEventArgs e)
+    private async void OnDeleteQuarantine(object sender, RoutedEventArgs e)
     {
         if (SelectedQuarantine() is not { } q) return;
         if (MessageBox.Show(this, $"Se eliminará DEFINITIVAMENTE:\n{q.OriginalPath}\n\nEsta acción no se puede deshacer. ¿Continuar?",
                 "Eliminación definitiva", MessageBoxButton.YesNo, MessageBoxImage.Stop, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-        Rt.Quarantine.DeletePermanently(q.Id);
+        Report(await Backend.DeleteQuarantineAsync(q.Id), "Eliminación definitiva");
         RefreshQuarantine();
     }
 
-    private void OnVerifyQuarantine(object sender, RoutedEventArgs e)
+    private async void OnVerifyQuarantine(object sender, RoutedEventArgs e)
     {
-        var results = Rt.Quarantine.Verify();
-        var bad = results.Where(r => !r.Ok).ToList();
-        MessageBox.Show(this, bad.Count == 0 ? $"{results.Count} elementos verificados correctamente." : string.Join("\n", bad.Select(b => $"#{b.Id}: {b.Detail}")),
-            "Integridad de la cuarentena", MessageBoxButton.OK, bad.Count == 0 ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        var r = await Backend.VerifyQuarantineAsync();
+        MessageBox.Show(this, r.Message, "Integridad de la cuarentena", MessageBoxButton.OK, r.Ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
     }
 
     // ================= Inteligencia =================
@@ -555,8 +578,8 @@ public partial class MainWindow : Window
 
     private async void OnClamUpdate(object sender, RoutedEventArgs e)
     {
-        var (ok, output) = await Task.Run(() => Rt.ClamAvManager.UpdateSignaturesAsync(false, CancellationToken.None));
-        MessageBox.Show(this, Core.Validation.Clip(output, 3000), ok ? "FreshClam" : "FreshClam — error", MessageBoxButton.OK, ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        var r = await Backend.ClamAvUpdateAsync();
+        MessageBox.Show(this, r.Message, r.Ok ? "FreshClam" : "FreshClam — error", MessageBoxButton.OK, r.Ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
         RefreshIntel();
     }
 
@@ -565,35 +588,30 @@ public partial class MainWindow : Window
     private void RefreshExclusions()
     {
         if (_rt is null) return;
-        ExclusionList.ItemsSource = Rt.Settings.Exclusions.ToList();
+        ExclusionList.ItemsSource = CurrentSettings().Exclusions.ToList();
         WhitelistGrid.ItemsSource = Rt.Db.Operational.Whitelist().Select(w => new { w.Sha256, w.Reason, At = w.At.ToLocalTime() }).ToList();
     }
 
-    private void OnAddExclusion(object sender, RoutedEventArgs e)
+    private async void OnAddExclusion(object sender, RoutedEventArgs e)
     {
         var dlg = new OpenFolderDialog { Title = "Carpeta a excluir del análisis" };
         if (dlg.ShowDialog(this) != true) return;
-        Rt.Settings.Exclusions.Add(dlg.FolderName);
-        Rt.SaveSettings();
-        Rt.Log.Audit("EXCLUSION_ADD", dlg.FolderName);
+        Report(await Backend.ExclusionAsync(dlg.FolderName, add: true), "Exclusiones");
         RefreshExclusions();
     }
 
-    private void OnRemoveExclusion(object sender, RoutedEventArgs e)
+    private async void OnRemoveExclusion(object sender, RoutedEventArgs e)
     {
         if (ExclusionList.SelectedItem is not string path) return;
-        Rt.Settings.Exclusions.Remove(path);
-        Rt.SaveSettings();
-        Rt.Log.Audit("EXCLUSION_REMOVE", path);
+        Report(await Backend.ExclusionAsync(path, add: false), "Exclusiones");
         RefreshExclusions();
     }
 
-    private void OnRemoveWhitelist(object sender, RoutedEventArgs e)
+    private async void OnRemoveWhitelist(object sender, RoutedEventArgs e)
     {
         if (WhitelistGrid.SelectedItem is null) return;
         var sha = (string)WhitelistGrid.SelectedItem.GetType().GetProperty("Sha256")!.GetValue(WhitelistGrid.SelectedItem)!;
-        Rt.Db.Operational.RemoveWhitelist(sha);
-        Rt.Log.Audit("WHITELIST_REMOVE", sha);
+        Report(await Backend.WhitelistAsync(sha, "retirada por el usuario", add: false), "Lista blanca");
         RefreshExclusions();
     }
 
@@ -602,22 +620,15 @@ public partial class MainWindow : Window
     private void RefreshUpdates()
     {
         if (_rt is null) return;
-        var s = Rt.Settings.Updates;
+        var s = CurrentSettings().Updates;
         UpdateInfo.Text = $"Versión de inteligencia instalada: {Rt.Updater.InstalledVersion}\nCanal: {s.Channel ?? "(no configurado)"}\nClave pública de verificación: {(string.IsNullOrEmpty(s.PublicKeyPem) ? "(no configurada — no se aceptará ningún paquete)" : "configurada")}";
         UpdateGrid.ItemsSource = Rt.Db.Operational.UpdateHistory(100).Select(h => h with { At = h.At.ToLocalTime() }).ToList();
     }
 
     private async void OnCheckUpdates(object sender, RoutedEventArgs e)
     {
-        try
-        {
-            var r = await Task.Run(() => Rt.Updater.CheckAndApplyAsync(CancellationToken.None));
-            Notify(r.Message, !r.Success);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Net.Http.HttpRequestException or System.Text.Json.JsonException)
-        {
-            Notify("Actualización: " + ex.Message, true);
-        }
+        var r = await Backend.CheckUpdatesAsync();
+        Notify(r.Message, !r.Ok);
         RefreshUpdates();
         RefreshIntel();
     }
@@ -626,38 +637,31 @@ public partial class MainWindow : Window
     {
         var dlg = new OpenFileDialog { Filter = "Paquete Santalla (*.zip)|*.zip", Title = "Paquete de inteligencia firmado" };
         if (dlg.ShowDialog(this) != true) return;
-        var r = await Task.Run(() => Rt.Updater.ApplyPackageAsync(dlg.FileName, false, CancellationToken.None));
-        Notify(r.Message, !r.Success);
+        Report(await Backend.ApplyPackageAsync(dlg.FileName), "Paquete de inteligencia");
         RefreshUpdates();
     }
 
-    private void OnSetChannel(object sender, RoutedEventArgs e)
+    private async void OnSetChannel(object sender, RoutedEventArgs e)
     {
         var dlg = new OpenFolderDialog { Title = "Carpeta del canal de actualización (local o de red)" };
         if (dlg.ShowDialog(this) != true) return;
-        Rt.Settings.Updates.Channel = dlg.FolderName;
-        Rt.SaveSettings();
+        Report(await Backend.UpdateSettingsAsync(new Protection.SettingsPatch { UpdateChannel = dlg.FolderName }), "Canal de actualización");
         RefreshUpdates();
     }
 
-    private void OnTrustKey(object sender, RoutedEventArgs e)
+    private async void OnTrustKey(object sender, RoutedEventArgs e)
     {
         var dlg = new OpenFileDialog { Filter = "Clave pública PEM (*.pem)|*.pem", Title = "Clave pública de firma de paquetes" };
         if (dlg.ShowDialog(this) != true) return;
-        var pem = File.ReadAllText(dlg.FileName);
-        using (var k = System.Security.Cryptography.ECDsa.Create()) k.ImportFromPem(pem);
-        Rt.Settings.Updates.PublicKeyPem = pem;
-        Rt.SaveSettings();
-        Rt.Log.Audit("UPDATE_TRUST", dlg.FileName);
+        Report(await Backend.UpdateSettingsAsync(new Protection.SettingsPatch { UpdatePublicKeyPem = File.ReadAllText(dlg.FileName) }), "Clave de verificación");
         RefreshUpdates();
     }
 
-    private void OnRollback(object sender, RoutedEventArgs e)
+    private async void OnRollback(object sender, RoutedEventArgs e)
     {
         if (MessageBox.Show(this, "¿Revertir la inteligencia a la copia anterior a la última actualización?", "Revertir",
                 MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-        var r = Rt.Updater.Rollback();
-        Notify(r.Message, !r.Success);
+        Report(await Backend.RollbackAsync(), "Revertir");
         RefreshUpdates();
     }
 
@@ -666,7 +670,7 @@ public partial class MainWindow : Window
     private void LoadSettings()
     {
         if (_rt is null) return;
-        var s = Rt.Settings;
+        var s = CurrentSettings();
         SetOnMalicious.SelectedItem = s.Actions.OnMalicious;
         SetOnSuspicious.SelectedItem = s.Actions.OnSuspicious;
         SetMalThreshold.Text = s.Scoring.MaliciousThreshold.ToString();
@@ -674,38 +678,37 @@ public partial class MainWindow : Window
         SetVtEngines.Text = s.Scoring.VirusTotalMaliciousEngines.ToString();
         SetVtEnabled.IsChecked = s.VirusTotal.Enabled;
         SetClamEnabled.IsChecked = s.ClamAv.Enabled;
-        SetVtKeyInfo.Text = "Clave actual: " + SecretStore.Mask(Rt.Secrets.Get(SecretStore.VirusTotalKey)) + " (deje el campo vacío para conservarla)";
+        SetVtKeyInfo.Text = (Rt.Secrets.Has(SecretStore.VirusTotalKey) ? "Clave configurada" : "Sin clave") +
+                            " (deje el campo vacío para conservarla)" +
+                            (s.VirusTotal.LicenseBlocked ? " · La API pública de VirusTotal no está permitida en el perfil comercial." : "");
     }
 
-    private void OnSaveSettings(object sender, RoutedEventArgs e)
+    private async void OnSaveSettings(object sender, RoutedEventArgs e)
     {
-        var s = Rt.Settings;
-        if (!int.TryParse(SetMalThreshold.Text, out var mal) || !int.TryParse(SetSusThreshold.Text, out var sus) || !int.TryParse(SetVtEngines.Text, out var vte)
-            || mal is < 1 or > 100 || sus is < 1 or > 100 || sus >= mal || vte < 1)
+        if (!int.TryParse(SetMalThreshold.Text, out var mal) || !int.TryParse(SetSusThreshold.Text, out var sus) || !int.TryParse(SetVtEngines.Text, out var vte))
         {
-            MessageBox.Show(this, "Valores no válidos: los umbrales deben estar entre 1 y 100 y el de sospechoso ser menor que el de malicioso.", "Configuración");
+            MessageBox.Show(this, "Valores no válidos: los umbrales deben ser números.", "Configuración");
             return;
         }
-        s.Actions.OnMalicious = (ThreatAction)SetOnMalicious.SelectedItem;
-        s.Actions.OnSuspicious = (ThreatAction)SetOnSuspicious.SelectedItem;
-        (s.Scoring.MaliciousThreshold, s.Scoring.SuspiciousThreshold, s.Scoring.VirusTotalMaliciousEngines) = (mal, sus, vte);
-        s.VirusTotal.Enabled = SetVtEnabled.IsChecked == true;
-        s.ClamAv.Enabled = SetClamEnabled.IsChecked == true;
+        var patch = new Protection.SettingsPatch
+        {
+            OnMalicious = (ThreatAction)SetOnMalicious.SelectedItem,
+            OnSuspicious = (ThreatAction)SetOnSuspicious.SelectedItem,
+            MaliciousThreshold = mal,
+            SuspiciousThreshold = sus,
+            VirusTotalMaliciousEngines = vte,
+            VirusTotalEnabled = SetVtEnabled.IsChecked == true,
+            ClamAvEnabled = SetClamEnabled.IsChecked == true,
+        };
+        if (!Report(await Backend.UpdateSettingsAsync(patch), "Configuración")) return;
         if (SetVtKey.Password.Length > 0)
         {
-            if (SetVtKey.Password.Length < 32 || SetVtKey.Password.Any(c => !char.IsLetterOrDigit(c)))
-            {
-                MessageBox.Show(this, "La API key de VirusTotal no tiene un formato válido.", "Configuración");
-                return;
-            }
-            Rt.Secrets.Set(SecretStore.VirusTotalKey, SetVtKey.Password);
-            Rt.Log.Audit("VT_KEY_SET", SecretStore.Mask(SetVtKey.Password));
+            var ok = Report(await Backend.SetSecretAsync(SecretStore.VirusTotalKey, SetVtKey.Password), "Clave de VirusTotal");
             SetVtKey.Clear();
+            if (!ok) return;
         }
-        Rt.SaveSettings();
-        Rt.Log.Audit("SETTINGS_SAVED", $"onMalicious={s.Actions.OnMalicious} thresholds={mal}/{sus} vt={s.VirusTotal.Enabled}");
         LoadSettings();
-        Notify("Configuración guardada. Algunos cambios (umbrales, motores) se aplican al reiniciar la aplicación.", false);
+        Notify("Configuración guardada. Algunos cambios (umbrales, motores) se aplican al reiniciar el servicio.", false);
     }
 
     // ================= Registros =================

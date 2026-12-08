@@ -11,11 +11,25 @@ public sealed class FileLog : ISantallaLog
     /// <summary>Copia opcional de cada línea (consola, GUI).</summary>
     public event Action<string>? Line;
 
-    public FileLog(string dir)
+    /// <summary>Si <paramref name="dir"/> no admite escritura (cliente sin privilegios), se usa <paramref name="fallbackDir"/>.</summary>
+    public FileLog(string dir, string? fallbackDir = null)
     {
         _dir = dir;
-        Directory.CreateDirectory(dir);
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var probe = Path.Combine(dir, $".probe-{Guid.NewGuid():N}");
+            File.WriteAllText(probe, "");
+            File.Delete(probe);
+        }
+        catch (Exception ex) when (fallbackDir is not null && ex is IOException or UnauthorizedAccessException)
+        {
+            _dir = fallbackDir;
+            Directory.CreateDirectory(fallbackDir);
+        }
     }
+
+    public string LogDirectory => _dir;
 
     public void Info(string message) => Write("INFO", message, "santalla");
     public void Warn(string message) => Write("WARN", message, "santalla");

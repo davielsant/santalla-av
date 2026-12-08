@@ -1,4 +1,4 @@
-namespace Santalla.Core.Config;
+﻿namespace Santalla.Core.Config;
 
 /// <summary>Ubicaciones de datos en tiempo de ejecución.</summary>
 public sealed class SantallaPaths
@@ -27,6 +27,10 @@ public sealed class SantallaPaths
     {
         Root = Path.GetFullPath(root);
     }
+
+    /// <summary>Datos de la instalación con servicio: %ProgramData%\SantallaAV.</summary>
+    public static SantallaPaths Installed() =>
+        new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SantallaAV"));
 
     /// <summary>
     /// %SANTALLA_HOME% si está definido; si no, %ProgramData%\SantallaAV cuando es escribible

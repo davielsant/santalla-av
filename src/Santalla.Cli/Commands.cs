@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Santalla.Core;
 using Santalla.Core.Config;
 using Santalla.Core.Models;
@@ -10,12 +10,15 @@ using Santalla.Intel.VirusTotal;
 
 namespace Santalla.Cli;
 
-public sealed class Commands(SantallaRuntime rt, CliArgs cli, CancellationToken ct)
+public sealed class Commands(SantallaRuntime rt, Protection.ISantallaBackend backend, CliArgs cli, CancellationToken ct)
 {
     public const string Help = """
         Santalla AV — antivirus para Windows (CLI)
 
         Uso: santalla <comando> [opciones]        (--home <dir> usa otro directorio de datos)
+        Con el servicio instalado, los cambios los ejecuta el servicio; los que debilitan la protección
+        (exclusiones, lista blanca, configuración, restaurar/eliminar de la cuarentena, claves) requieren
+        una consola de administrador.
 
         Análisis
           status                               Estado de protección, motores e inteligencia
@@ -26,7 +29,7 @@ public sealed class Commands(SantallaRuntime rt, CliArgs cli, CancellationToken 
 
         Cuarentena y listas
           quarantine list [--all] | verify
-          quarantine restore <id> [--to <ruta>] [--overwrite]
+          quarantine restore <id> [--to <ruta>] [--whitelist]
           quarantine delete <id> --yes         Eliminación definitiva (irreversible)
           whitelist add <sha256|archivo> [--reason t] | remove <sha256> | list
           blacklist add <sha256|archivo> --threat <nombre> [--reason t]
@@ -62,6 +65,22 @@ public sealed class Commands(SantallaRuntime rt, CliArgs cli, CancellationToken 
           update check | apply <paquete.zip> | rollback | history
         """;
 
+    /// <summary>Escribe el resultado de una operación; con el servicio, indica si hace falta un administrador.</summary>
+    private static int Print(Protection.OpResult r)
+    {
+        (r.Ok ? Console.Out : Console.Error).WriteLine(r.Message);
+        if (r.NeedsElevation) Console.Error.WriteLine("Ejecute la consola como administrador.");
+        return r.Ok ? 0 : 1;
+    }
+
+    /// <summary>Operaciones que solo existen sin servicio (en modo cliente no se escriben los datos protegidos).</summary>
+    private int StandaloneOnly(string what)
+    {
+        Console.Error.WriteLine($"{what}: no disponible con el servicio instalado (los datos protegidos solo los modifica el servicio). " +
+                                "Use --home <dir> para un directorio de laboratorio.");
+        return 1;
+    }
+
     public static int Unknown(string command)
     {
         Console.Error.WriteLine($"Comando desconocido: {command}. Use 'santalla help'.");
@@ -73,10 +92,10 @@ public sealed class Commands(SantallaRuntime rt, CliArgs cli, CancellationToken 
     public async Task<int> StatusAsync()
     {
         rt.ClamAv.Probe(force: true);
-        await rt.Yara.EnsureCompiledAsync(ct);
+        if (!rt.ReadOnly) await rt.Yara.EnsureCompiledAsync(ct);
         var d = rt.Dashboard();
         var vt = rt.VirusTotal.Status();
-        Console.WriteLine($"Santalla AV 0.1  ·  datos: {rt.Paths.Root}");
+        Console.WriteLine($"Santalla AV 0.1  ·  datos: {rt.Paths.Root}  ·  modo: {rt.Mode}  ·  perfil de uso: {rt.Settings.Licensing.Profile}");
         var svc = await Protection.ProtectionIpc.SendAsync(new("status"), TimeSpan.FromSeconds(2), ct);
         Console.WriteLine(svc?.Status is { Running: true } s
             ? $"Protección en tiempo real: ACTIVA ({s.Host}, {s.WatchedRoots} raíces, {s.FilesScanned:N0} analizados, {s.Threats} amenazas)"
@@ -95,7 +114,7 @@ public sealed class Commands(SantallaRuntime rt, CliArgs cli, CancellationToken 
         Console.WriteLine($"  Reglas heurísticas:        {d.BehaviorRules}");
         Console.WriteLine($"  IOC:                       {d.Indicators:N0}");
         Console.WriteLine($"  VirusTotal:                {(vt.Enabled ? "activado" : "desactivado")}, clave {vt.MaskedKey}, uso hoy {vt.UsedToday}/{vt.DailyQuota}, pendientes {vt.Pending}");
-        Console.WriteLine($"  Cuarentena:                {rt.Quarantine.List().Count} elementos ({rt.Quarantine.AclDescription})");
+        Console.WriteLine($"  Cuarentena:                {(await backend.QuarantineListAsync()).Count} elementos visibles para este usuario");
         var last = rt.Db.Operational.ScanHistory(1).FirstOrDefault();
         Console.WriteLine($"  Último análisis:           {(last is null ? "nunca" : $"#{last.Id} {last.Kind} {last.Started.ToLocalTime():g}: {last.Files} archivos, {last.Detections} detecciones")}");
         return 0;
@@ -105,41 +124,52 @@ public sealed class Commands(SantallaRuntime rt, CliArgs cli, CancellationToken 
 
     public async Task<int> ScanAsync()
     {
-        var paths = cli.Positional.Skip(1).ToList();
+        var paths = cli.Positional.Skip(1).Select(Path.GetFullPath).ToList();
         var kind = cli.Has("full") ? ScanKind.Full : paths.Count > 0 ? ScanKind.Custom : ScanKind.Quick;
-        if (paths.Count == 0) paths = (kind == ScanKind.Full ? ScanLocations.FullScan() : ScanLocations.QuickScan()).ToList();
-
-        if (rt.Settings.ClamAv.Enabled && rt.ClamAvManager.IsInstalled)
+        if (!rt.ReadOnly && rt.Settings.ClamAv.Enabled && rt.ClamAvManager.IsInstalled)
         {
             Console.Error.WriteLine("Comprobando clamd…");
             await rt.ClamAvManager.EnsureDaemonAsync(rt.ClamAv.Client, ct);
             rt.ClamAv.Probe(force: true);
         }
         var json = cli.Has("json");
-        var all = cli.Has("all");
         var results = new List<ScanResult>();
-        var req = new ScanRequest
+        // Con el servicio, el análisis lo ejecuta el servicio (solo sobre archivos que este usuario puede leer).
+        var job = await backend.StartScanAsync(kind, kind == ScanKind.Custom ? paths : null, !cli.Has("no-reputation"));
+        using var reg = ct.Register(() => backend.CancelScanAsync(job));
+        Protection.ScanJobStatus s;
+        var index = 0;
+        while (true)
         {
-            Kind = kind,
-            Paths = paths,
-            UseReputation = !cli.Has("no-reputation"),
-            OnMaliciousOverride = cli.Has("quarantine") ? ThreatAction.Quarantine : null,
-            OnResult = r =>
+            s = await backend.PollScanAsync(job, index) ?? throw new InvalidOperationException("El análisis dejó de responder");
+            foreach (var r in s.Results)
             {
                 results.Add(r);
-                if (!json && (all || r.Assessment.Verdict >= Verdict.Suspicious)) PrintResult(r);
-            },
-        };
-        var progress = json ? null : new Progress<ScanProgress>(p => Console.Error.Write($"\r  {p.FilesScanned} archivos, {p.Detections} detecciones   "));
-        var summary = await rt.Scanner.ScanAsync(req, progress, ct);
+                if (!json && r.Assessment.Verdict >= Verdict.Suspicious) PrintResult(r);
+            }
+            index = s.NextIndex;
+            if (!json) Console.Error.Write($"\r  {s.FilesScanned} archivos, {s.Detections} detecciones   ");
+            if (s.Done) break;
+            if (s.Results.Count == 0) await Task.Delay(500, CancellationToken.None);
+        }
+        if (s.Error is not null) throw new InvalidOperationException("El análisis falló: " + s.Error);
+        var sum = s.Summary!;
         if (!json) Console.Error.WriteLine();
+
+        if (cli.Has("quarantine"))
+            foreach (var r in results.Where(r => r.Assessment.Verdict == Verdict.Malicious && r.QuarantineId is null && r.Target.ContainerPath is null))
+            {
+                var q = await backend.QuarantineAsync(r.Target.PhysicalPath, r.Target.Hashes.Sha256, "CLI --quarantine", r.Assessment.ThreatName);
+                if (q.Ok) r.QuarantineId = -1;
+                if (!json) Console.WriteLine($"  {(q.Ok ? "⇒ cuarentena" : "✘ no aislado")}: {r.Target.LogicalPath} {(q.Ok ? "" : q.Message)}");
+            }
 
         if (json)
         {
             var output = new
             {
-                summary.ScanId, summary.Kind, summary.FilesScanned, summary.Errors, summary.Skipped, summary.Unknown, summary.Cancelled,
-                Results = results.Where(r => all || r.Assessment.Verdict >= Verdict.Suspicious).Select(r => new
+                JobId = job, Kind = kind, sum.Files, sum.Errors, sum.Unknown, sum.Cancelled,
+                Results = results.Select(r => new
                 {
                     Path = r.Target.LogicalPath, r.Target.Hashes.Sha256, Verdict = r.Assessment.Verdict.ToString(), r.Assessment.Score,
                     r.Assessment.ThreatName, r.Assessment.Explanation, Action = r.ActionTaken.ToString(), r.QuarantineId, r.FromCache,
@@ -151,12 +181,12 @@ public sealed class Commands(SantallaRuntime rt, CliArgs cli, CancellationToken 
         else
         {
             Console.WriteLine();
-            Console.WriteLine($"Análisis #{summary.ScanId} ({summary.Kind}){(summary.Cancelled ? " CANCELADO" : "")}: {summary.FilesScanned} archivos en {(summary.Finished - summary.Started).TotalSeconds:F1} s");
-            Console.WriteLine($"  Maliciosos: {summary.Detections.Count(r => r.Assessment.Verdict == Verdict.Malicious)}  Sospechosos: {summary.Detections.Count(r => r.Assessment.Verdict == Verdict.Suspicious)}  Desconocidos: {summary.Unknown}  Errores de lectura: {summary.Errors}  Omitidos por tamaño: {summary.Skipped}");
-            if (summary.Detections.Any(r => r.Assessment.Verdict == Verdict.Malicious && r.QuarantineId is null))
+            Console.WriteLine($"Análisis {kind}{(sum.Cancelled ? " CANCELADO" : "")}{(backend.IsService ? " (ejecutado por el servicio)" : "")}: {sum.Files} archivos en {sum.Seconds:F1} s");
+            Console.WriteLine($"  Maliciosos: {sum.Malicious}  Sospechosos: {sum.Suspicious}  Desconocidos: {sum.Unknown}  Errores de lectura: {sum.Errors}");
+            if (results.Any(r => r.Assessment.Verdict == Verdict.Malicious && r.QuarantineId is null))
                 Console.WriteLine("  Para aislar las amenazas use --quarantine o la interfaz gráfica.");
         }
-        return summary.Detections.Any(r => r.Assessment.Verdict == Verdict.Malicious) ? 3 : 0;
+        return sum.Malicious > 0 ? 3 : 0;
     }
 
     private static void PrintResult(ScanResult r)
@@ -188,33 +218,27 @@ public sealed class Commands(SantallaRuntime rt, CliArgs cli, CancellationToken 
 
     // ---------------- quarantine ----------------
 
-    public int Quarantine()
+    public async Task<int> QuarantineAsync()
     {
         switch (cli.At(1))
         {
             case "list" or null:
-                var items = rt.Db.Operational.ListQuarantine(cli.Has("all"));
+                IReadOnlyList<QuarantineEntry> items = cli.Has("all") && !rt.ReadOnly ? rt.Db.Operational.ListQuarantine(true) : await backend.QuarantineListAsync();
                 if (items.Count == 0) Console.WriteLine("La cuarentena está vacía.");
                 foreach (var q in items)
                     Console.WriteLine($"{q.Id,4}  {q.State,-11} {q.QuarantinedAt.ToLocalTime():g}  {q.ThreatName ?? "-",-30} {q.OriginalPath}\n      sha256 {q.Sha256}  motivo: {q.Reason}");
                 return 0;
             case "restore":
-                var target = rt.Quarantine.Restore(long.Parse(cli.At(2) ?? throw new ArgumentException("Falta el id")), cli.Opt("to"), cli.Has("overwrite"));
-                Console.WriteLine($"Restaurado en {target}. Considere añadirlo a la lista blanca si es un falso positivo.");
-                return 0;
+                var restore = await backend.RestoreAsync(long.Parse(cli.At(2) ?? throw new ArgumentException("Falta el id")), cli.Opt("to"), cli.Has("whitelist"));
+                if (restore.Ok) Console.WriteLine($"Restaurado en {restore.Message}." + (cli.Has("whitelist") ? " Añadido a la lista blanca." : " Use --whitelist si es un falso positivo."));
+                return restore.Ok ? 0 : Print(restore);
             case "delete":
                 if (!cli.Has("yes")) throw new ArgumentException("La eliminación es irreversible: repita el comando con --yes");
-                rt.Quarantine.DeletePermanently(long.Parse(cli.At(2) ?? throw new ArgumentException("Falta el id")));
-                Console.WriteLine("Eliminado definitivamente.");
-                return 0;
+                return Print(await backend.DeleteQuarantineAsync(long.Parse(cli.At(2) ?? throw new ArgumentException("Falta el id"))));
             case "verify":
-                var bad = 0;
-                foreach (var (id, ok, detail) in rt.Quarantine.Verify())
-                {
-                    Console.WriteLine($"{id,4}  {(ok ? "OK" : "ERROR")}  {detail}");
-                    if (!ok) bad++;
-                }
-                return bad == 0 ? 0 : 4;
+                var v = await backend.VerifyQuarantineAsync();
+                Console.WriteLine(v.Message);
+                return v.Ok ? 0 : 4;
             default:
                 return Unknown("quarantine " + cli.At(1));
         }
@@ -229,20 +253,14 @@ public sealed class Commands(SantallaRuntime rt, CliArgs cli, CancellationToken 
         return Validation.NormalizeSha256(arg) ?? throw new ArgumentException("SHA-256 inválido");
     }
 
-    public int Whitelist()
+    public async Task<int> WhitelistAsync()
     {
         switch (cli.At(1))
         {
             case "add":
-                var h = HashArg(cli.At(2));
-                rt.Db.Operational.AddWhitelist(h, cli.Opt("reason") ?? "añadido por el usuario");
-                rt.Log.Audit("WHITELIST_ADD", h);
-                Console.WriteLine($"Añadido a la lista blanca: {h}");
-                return 0;
+                return Print(await backend.WhitelistAsync(HashArg(cli.At(2)), cli.Opt("reason") ?? "añadido por el usuario", add: true));
             case "remove":
-                var removed = rt.Db.Operational.RemoveWhitelist(HashArg(cli.At(2)));
-                Console.WriteLine(removed ? "Eliminado de la lista blanca." : "No estaba en la lista blanca.");
-                return 0;
+                return Print(await backend.WhitelistAsync(HashArg(cli.At(2)), "retirado por el usuario", add: false));
             default:
                 foreach (var (sha, reason, at) in rt.Db.Operational.Whitelist()) Console.WriteLine($"{sha}  {at.ToLocalTime():g}  {reason}");
                 return 0;
@@ -252,6 +270,7 @@ public sealed class Commands(SantallaRuntime rt, CliArgs cli, CancellationToken 
     public int Blacklist()
     {
         if (cli.At(1) != "add") return Unknown("blacklist " + cli.At(1));
+        if (rt.ReadOnly) return StandaloneOnly("blacklist add");
         var h = HashArg(cli.At(2));
         rt.Db.Operational.AddBlacklist(h, cli.Opt("threat") ?? "Blacklisted.User", cli.Opt("reason") ?? "añadido por el usuario");
         rt.Log.Audit("BLACKLIST_ADD", h);
@@ -269,20 +288,16 @@ public sealed class Commands(SantallaRuntime rt, CliArgs cli, CancellationToken 
                 Console.Error.Write("API key de VirusTotal (no se mostrará): ");
                 var key = ReadSecret();
                 if (key.Length < 32 || key.Any(c => !char.IsLetterOrDigit(c))) throw new ArgumentException("Formato de API key no válido");
-                rt.Secrets.Set(SecretStore.VirusTotalKey, key);
-                rt.Log.Audit("VT_KEY_SET", SecretStore.Mask(key));
-                Console.WriteLine($"\nClave guardada cifrada (DPAPI): {SecretStore.Mask(key)}. Active con 'santalla vt enable'.");
-                Console.WriteLine("Recuerde: la API pública es solo para uso no comercial (docs/VIRUSTOTAL.md).");
-                return 0;
+                Console.Error.WriteLine();
+                var set = await backend.SetSecretAsync(SecretStore.VirusTotalKey, key);
+                if (set.Ok) Console.WriteLine("Recuerde: la API pública es solo para uso personal no comercial; en el perfil comercial no se usa (docs/COMMERCIAL_FEEDS.md).");
+                return Print(set);
             case "clear-key":
-                rt.Secrets.Remove(SecretStore.VirusTotalKey);
-                Console.WriteLine("Clave eliminada.");
-                return 0;
+                return Print(await backend.SetSecretAsync(SecretStore.VirusTotalKey, null));
             case "enable" or "disable":
-                rt.Settings.VirusTotal.Enabled = cli.At(1) == "enable";
-                rt.SaveSettings();
-                Console.WriteLine($"VirusTotal {(rt.Settings.VirusTotal.Enabled ? "activado" : "desactivado")}.");
-                return 0;
+                return Print(await backend.UpdateSettingsAsync(new Protection.SettingsPatch { VirusTotalEnabled = cli.At(1) == "enable" }));
+            case "lookup" or "submit" or "pending" when rt.ReadOnly:
+                return StandaloneOnly("vt " + cli.At(1) + " (con el servicio, VirusTotal se consulta durante los análisis)");
             case "lookup":
                 var sha = HashArg(cli.At(2));
                 var rep = await rt.VirusTotal.LookupHashAsync(sha, ct);
@@ -312,23 +327,21 @@ public sealed class Commands(SantallaRuntime rt, CliArgs cli, CancellationToken 
         }
     }
 
-    public int AbuseCh()
+    public async Task<int> AbuseChAsync()
     {
         switch (cli.At(1))
         {
             case "set-key":
                 Console.Error.Write("Auth-Key de abuse.ch (no se mostrará): ");
                 var key = ReadSecret();
+                Console.Error.WriteLine();
                 if (key.Length < 16) throw new ArgumentException("Auth-Key no válida");
-                rt.Secrets.Set(SecretStore.AbuseChKey, key);
-                Console.WriteLine($"\nAuth-Key guardada cifrada: {SecretStore.Mask(key)}");
-                return 0;
+                return Print(await backend.SetSecretAsync(SecretStore.AbuseChKey, key));
             case "clear-key":
-                rt.Secrets.Remove(SecretStore.AbuseChKey);
-                Console.WriteLine("Auth-Key eliminada.");
-                return 0;
+                return Print(await backend.SetSecretAsync(SecretStore.AbuseChKey, null));
             default:
-                Console.WriteLine($"abuse.ch: Auth-Key {SecretStore.Mask(rt.Secrets.Get(SecretStore.AbuseChKey))} (MalwareBazaar, ThreatFox y URLhaus se activan con la clave)");
+                Console.WriteLine($"abuse.ch: Auth-Key {(rt.Secrets.Has(SecretStore.AbuseChKey) ? "configurada" : "no configurada o no legible por este usuario")}. " +
+                                  $"MalwareBazaar, ThreatFox y URLhaus: {(rt.Settings.AbuseCh.CommercialFeedsBlocked ? "no permitidas en el perfil comercial" : "se activan con la clave")}");
                 return 0;
         }
     }
@@ -354,9 +367,9 @@ public sealed class Commands(SantallaRuntime rt, CliArgs cli, CancellationToken 
         switch (cli.At(1))
         {
             case "update":
-                var (ok, output) = await rt.ClamAvManager.UpdateSignaturesAsync(cli.Has("force"), ct);
-                Console.WriteLine(output);
-                return ok ? 0 : 1;
+                return Print(await backend.ClamAvUpdateAsync());
+            case "start" when rt.ReadOnly:
+                return StandaloneOnly("clamav start (clamd lo gestiona el servicio)");
             case "start":
                 var started = await rt.ClamAvManager.EnsureDaemonAsync(rt.ClamAv.Client, ct);
                 Console.WriteLine(started ? "clamd en ejecución." : "No se pudo iniciar clamd (ver registros).");
@@ -443,6 +456,7 @@ public sealed class Commands(SantallaRuntime rt, CliArgs cli, CancellationToken 
     {
         if (cli.At(1) == "update")
         {
+            if (rt.ReadOnly) return Print(await backend.RunFeedsAsync(cli.Has("force")));
             var only = cli.Opt("only")?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
             var results = await rt.Feeds.RunDueAsync(cli.Has("force"), only, ct);
             if (results.Count == 0) Console.WriteLine("Ninguna fuente vencida (use --force para forzar).");
@@ -461,6 +475,7 @@ public sealed class Commands(SantallaRuntime rt, CliArgs cli, CancellationToken 
 
     public async Task<int> YaraAsync()
     {
+        if (rt.ReadOnly) return StandaloneOnly("yara check (las reglas las compila el servicio)");
         var compiled = await rt.Yara.EnsureCompiledAsync(ct);
         Console.WriteLine(compiled is null ? "No hay conjunto YARA compilado." : $"Conjunto YARA compilado: {rt.Yara.LoadedRuleUnits} unidades → {compiled}");
         foreach (var r in rt.Yara.RejectedUnits) Console.WriteLine("  rechazada: " + r);
@@ -475,29 +490,20 @@ public sealed class Commands(SantallaRuntime rt, CliArgs cli, CancellationToken 
         {
             case "trust":
                 var pem = File.ReadAllText(cli.At(2) ?? throw new ArgumentException("Falta la ruta de la clave pública"));
-                using (var k = System.Security.Cryptography.ECDsa.Create()) k.ImportFromPem(pem);
-                rt.Settings.Updates.PublicKeyPem = pem;
-                rt.SaveSettings();
-                rt.Log.Audit("UPDATE_TRUST", "clave pública de actualización configurada");
-                Console.WriteLine("Clave pública de firma de paquetes configurada.");
-                return 0;
+                return Print(await backend.UpdateSettingsAsync(new Protection.SettingsPatch { UpdatePublicKeyPem = pem }));
             case "channel":
-                rt.Settings.Updates.Channel = cli.At(2) ?? throw new ArgumentException("Falta el canal");
-                rt.SaveSettings();
-                Console.WriteLine($"Canal de actualización: {rt.Settings.Updates.Channel}");
-                return 0;
+                return Print(await backend.UpdateSettingsAsync(new Protection.SettingsPatch { UpdateChannel = cli.At(2) ?? throw new ArgumentException("Falta el canal") }));
             case "check":
-                var r = await rt.Updater.CheckAndApplyAsync(ct);
-                Console.WriteLine(r.Message);
-                return r.Success ? 0 : 1;
-            case "apply":
-                var a = await rt.Updater.ApplyPackageAsync(cli.At(2) ?? throw new ArgumentException("Falta el paquete"), cli.Has("allow-older"), ct);
+                return Print(await backend.CheckUpdatesAsync());
+            case "apply" when cli.Has("allow-older"):
+                if (rt.ReadOnly) return StandaloneOnly("update apply --allow-older");
+                var a = await rt.Updater.ApplyPackageAsync(cli.At(2) ?? throw new ArgumentException("Falta el paquete"), true, ct);
                 Console.WriteLine(a.Message);
                 return a.Success ? 0 : 1;
+            case "apply":
+                return Print(await backend.ApplyPackageAsync(Path.GetFullPath(cli.At(2) ?? throw new ArgumentException("Falta el paquete"))));
             case "rollback":
-                var rb = rt.Updater.Rollback();
-                Console.WriteLine(rb.Message);
-                return rb.Success ? 0 : 1;
+                return Print(await backend.RollbackAsync());
             default:
                 Console.WriteLine($"Versión de inteligencia instalada: {rt.Updater.InstalledVersion}");
                 foreach (var h in rt.Db.Operational.UpdateHistory(20))

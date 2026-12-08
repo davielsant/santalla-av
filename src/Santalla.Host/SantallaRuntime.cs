@@ -1,4 +1,4 @@
-using Santalla.Core;
+﻿using Santalla.Core;
 using Santalla.Core.Abstractions;
 using Santalla.Core.Config;
 using Santalla.Core.Models;
@@ -18,6 +18,16 @@ using Santalla.Quarantine;
 using Santalla.Updater;
 
 namespace Santalla.Host;
+
+public enum RuntimeMode
+{
+    /// <summary>Sin servicio instalado (desarrollo, laboratorio, Manager): esta instancia lee y escribe sus datos.</summary>
+    Standalone,
+    /// <summary>El servicio Windows: único escritor de los datos protegidos.</summary>
+    Service,
+    /// <summary>GUI/CLI con el servicio instalado: lectura de las bases; los cambios se piden al servicio.</summary>
+    Client,
+}
 
 /// <summary>
 /// Raíz de composición del cliente: construye y conecta todos los módulos. La usan la CLI, la GUI y
@@ -44,17 +54,22 @@ public sealed class SantallaRuntime : IDisposable
     public HashSetRegistry HashSets { get; }
     public FeedScheduler Feeds { get; }
 
-    public SantallaRuntime(SantallaPaths? paths = null)
+    /// <summary>Cómo se usa esta instancia; en modo cliente es de solo lectura y los cambios los hace el servicio.</summary>
+    public RuntimeMode Mode { get; }
+    public bool ReadOnly => Mode == RuntimeMode.Client;
+
+    public SantallaRuntime(SantallaPaths? paths = null, RuntimeMode mode = RuntimeMode.Standalone)
     {
         Paths = paths ?? SantallaPaths.Default();
-        Paths.EnsureCreated();
-        Settings = SantallaSettings.Load(Paths.SettingsFile);
-        Log = new FileLog(Paths.Logs);
-        Db = new SantallaDatabase(Paths);
+        Mode = mode;
+        if (!ReadOnly) Paths.EnsureCreated();
+        Settings = ReadOnly ? SantallaSettings.LoadReadOnly(Paths.SettingsFile) : SantallaSettings.Load(Paths.SettingsFile);
+        Log = new FileLog(Paths.Logs, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SantallaAV", "logs"));
+        Db = new SantallaDatabase(Paths, ReadOnly);
         Secrets = new SecretStore(Paths.Secrets);
         Http = HttpHelper.CreateClient();
 
-        SeedBaseline();
+        if (!ReadOnly) SeedBaseline();
 
         YaraCli = YaraCli.Locate(Settings.Yara.BinDirectory);
         if (YaraCli is null) Log.Warn("YARA no encontrado (yara64.exe/yarac64.exe): el motor YARA queda desactivado");

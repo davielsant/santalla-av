@@ -1,4 +1,4 @@
-using Microsoft.Data.Sqlite;
+﻿using Microsoft.Data.Sqlite;
 
 namespace Santalla.Data;
 
@@ -8,17 +8,23 @@ public sealed class SqliteDb
     public string Path { get; }
     private readonly string _connectionString;
 
-    public SqliteDb(string path, string schemaSql)
+    /// <summary>Solo lectura: la GUI/CLI de un usuario sin privilegios lee las bases que escribe el servicio.</summary>
+    public bool ReadOnly { get; }
+
+    public SqliteDb(string path, string schemaSql, bool readOnly = false)
     {
         Path = path;
-        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
+        ReadOnly = readOnly;
+        if (!readOnly) Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
         _connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = path,
-            Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Shared,
+            Mode = readOnly ? SqliteOpenMode.ReadOnly : SqliteOpenMode.ReadWriteCreate,
+            // Caché privada en solo lectura: con caché compartida la conexión reutilizaría una abierta en escritura.
+            Cache = readOnly ? SqliteCacheMode.Private : SqliteCacheMode.Shared,
             DefaultTimeout = 30,
         }.ToString();
+        if (readOnly) return;
 
         using var c = Open();
         Exec(c, "PRAGMA journal_mode=WAL;");
@@ -29,7 +35,7 @@ public sealed class SqliteDb
     {
         var c = new SqliteConnection(_connectionString);
         c.Open();
-        Exec(c, "PRAGMA foreign_keys=ON; PRAGMA busy_timeout=10000; PRAGMA synchronous=NORMAL;");
+        Exec(c, ReadOnly ? "PRAGMA busy_timeout=10000;" : "PRAGMA foreign_keys=ON; PRAGMA busy_timeout=10000; PRAGMA synchronous=NORMAL;");
         return c;
     }
 

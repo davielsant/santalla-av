@@ -11,14 +11,14 @@ public sealed class SantallaDatabase
     public YaraStore Yara { get; }
     public OperationalStore Operational { get; }
 
-    public SantallaDatabase(SantallaPaths paths)
+    public SantallaDatabase(SantallaPaths paths, bool readOnly = false)
     {
-        Directory.CreateDirectory(paths.Db);
-        Signatures = new SignatureStore(new SqliteDb(paths.SignaturesDb, Schemas.Signatures));
-        Intel = new IntelStore(new SqliteDb(paths.IntelDb, Schemas.Intel));
-        Behavior = new BehaviorStore(new SqliteDb(paths.BehaviorDb, Schemas.Behavior));
-        Yara = new YaraStore(new SqliteDb(paths.YaraDb, Schemas.Yara));
-        Operational = new OperationalStore(new SqliteDb(paths.OperationalDb, Schemas.Operational));
+        if (!readOnly) Directory.CreateDirectory(paths.Db);
+        Signatures = new SignatureStore(new SqliteDb(paths.SignaturesDb, Schemas.Signatures, readOnly));
+        Intel = new IntelStore(new SqliteDb(paths.IntelDb, Schemas.Intel, readOnly));
+        Behavior = new BehaviorStore(new SqliteDb(paths.BehaviorDb, Schemas.Behavior, readOnly));
+        Yara = new YaraStore(new SqliteDb(paths.YaraDb, Schemas.Yara, readOnly));
+        Operational = new OperationalStore(new SqliteDb(paths.OperationalDb, Schemas.Operational, readOnly));
     }
 
     /// <summary>Bases que distribuye el sistema de actualización (la operacional nunca se reemplaza).</summary>

@@ -16,7 +16,7 @@ public sealed class ProtectionWorker(IHostApplicationLifetime lifetime) : Backgr
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var rt = new SantallaRuntime(SantallaPaths.Default());
+        using var rt = new SantallaRuntime(SantallaPaths.Default(), RuntimeMode.Service);
         await using var host = new ProtectionHost(rt, WindowsServiceHelpers.IsWindowsService() ? "servicio" : "consola");
         host.Events.Published += e => Console.WriteLine($"{e.At.ToLocalTime():HH:mm:ss} [{e.Severity}] {e.Title} {e.Path}");
         try

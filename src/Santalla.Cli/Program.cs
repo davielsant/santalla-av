@@ -19,17 +19,18 @@ Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
 
 try
 {
-    using var rt = new SantallaRuntime(SantallaPaths.Default());
-    var cmds = new Commands(rt, cli, cts.Token);
+    var (rt, backend) = Santalla.Protection.ClientRuntime.Create();
+    using var _ = rt;
+    var cmds = new Commands(rt, backend, cli, cts.Token);
     return command switch
     {
         "status" => await cmds.StatusAsync(),
         "scan" => await cmds.ScanAsync(),
-        "quarantine" => cmds.Quarantine(),
-        "whitelist" => cmds.Whitelist(),
+        "quarantine" => await cmds.QuarantineAsync(),
+        "whitelist" => await cmds.WhitelistAsync(),
         "blacklist" => cmds.Blacklist(),
         "vt" => await cmds.VirusTotalAsync(),
-        "abusech" => cmds.AbuseCh(),
+        "abusech" => await cmds.AbuseChAsync(),
         "clamav" => await cmds.ClamAvAsync(),
         "feeds" => await cmds.FeedsAsync(),
         "protect" => await cmds.ProtectAsync(),
@@ -42,6 +43,12 @@ try
         "yara" => await cmds.YaraAsync(),
         _ => Commands.Unknown(command),
     };
+}
+catch (Microsoft.Data.Sqlite.SqliteException ex) when (ex.SqliteErrorCode == 8)
+{
+    // SQLITE_READONLY: con el servicio instalado la CLI abre las bases en solo lectura.
+    Console.Error.WriteLine("Error: esta orden modifica datos protegidos y con el servicio instalado solo puede hacerlo el servicio.");
+    return 1;
 }
 catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or ArgumentException or KeyNotFoundException)
 {
