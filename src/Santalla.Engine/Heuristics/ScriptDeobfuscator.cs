@@ -95,6 +95,18 @@ public static partial class ScriptDeobfuscator
             }
             sb.Append('\n');
         }
+        // Códigos guardados en un array y convertidos en un bucle: var c=[73,69,88,…]; … String.fromCharCode(c[i]).
+        // Solo si el script convierte números en caracteres y todos los valores son ASCII imprimible (no tablas de datos).
+        if (Safe(() => DynamicCharConversion().IsMatch(s)))
+        {
+            foreach (Match m in Safe(() => NumericList().Matches(s).ToList(), []))
+            {
+                var values = m.Groups[1].Value.Split(',').Select(v => int.Parse(v.Trim())).ToList();
+                if (!values.All(v => v is 9 or 10 or 13 or (>= 32 and <= 126))) continue;
+                foreach (var v in values) sb.Append((char)v);
+                sb.Append('\n');
+            }
+        }
         return sb.Length > 8 ? sb.ToString() : null;
     }
 
@@ -157,6 +169,12 @@ public static partial class ScriptDeobfuscator
 
     [GeneratedRegex(@"0x[0-9a-f]+|\d+", RegexOptions.IgnoreCase, 400)]
     private static partial Regex Number();
+
+    [GeneratedRegex(@"fromcharcode|\bchrw?\s*\(|\[char\]", RegexOptions.IgnoreCase, 400)]
+    private static partial Regex DynamicCharConversion();
+
+    [GeneratedRegex(@"[\[\(]\s*((?:\d{1,3}\s*,\s*){11,}\d{1,3})\s*[\]\)]", RegexOptions.None, 400)]
+    private static partial Regex NumericList();
 
     [GeneratedRegex(@"['""]\s*\+\s*['""]|['""]\s*&\s*['""]", RegexOptions.None, 400)]
     private static partial Regex Concat();

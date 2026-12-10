@@ -15,6 +15,8 @@ public sealed record ScanRequest
     public required IReadOnlyList<string> Paths { get; init; }
     /// <summary>Consultar proveedores de reputación (VirusTotal…) para resultados no concluyentes.</summary>
     public bool UseReputation { get; init; } = true;
+    /// <summary>false = reanalizar todo aunque haya un veredicto en caché para el mismo contenido y versión de motores.</summary>
+    public bool UseCache { get; init; } = true;
     /// <summary>Si se indica, sustituye la política de acción para maliciosos.</summary>
     public ThreatAction? OnMaliciousOverride { get; init; }
     /// <summary>Recibe cada resultado (incluidos los seguros) a medida que se produce.</summary>
@@ -143,7 +145,7 @@ public sealed class ScanOrchestrator
     }
 
     /// <summary>Versión de la lógica de análisis/puntuación. Incrementar al cambiar cómo se interpretan los hallazgos.</summary>
-    public const string LogicVersion = "6";
+    public const string LogicVersion = "7";
 
     /// <summary>Clave de caché: si cambia cualquier firma, regla, motor o la lógica, los veredictos en caché se invalidan.</summary>
     public string ContentVersion() =>
@@ -161,7 +163,7 @@ public sealed class ScanOrchestrator
                 results.Add(new ScanResult { Target = t, Assessment = _scorer.Score(t, [f], null) });
                 continue;
             }
-            var cached = _db.Operational.GetCachedVerdict(t.Hashes.Sha256);
+            var cached = req.UseCache ? _db.Operational.GetCachedVerdict(t.Hashes.Sha256) : null;
             if (cached is not null && cached.ContentVersion == contentVersion && cached.Verdict is Verdict.Safe or Verdict.Malicious)
             {
                 results.Add(new ScanResult

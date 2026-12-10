@@ -40,15 +40,32 @@ public sealed partial class YaraCli
         args.AddRange(sources.Select(s => $"{s.Namespace}:{s.File}"));
         args.Add(output);
         var r = await ToolLocator.RunAsync(YaracExe, args, TimeSpan.FromMinutes(5), ct);
-        return r.ExitCode == 0 && File.Exists(output) ? null : (r.StdErr + r.StdOut).Trim();
+        return r.ExitCode == 0 && File.Exists(output) ? null : Failure(r);
+    }
+
+    public const string NotStarted = "YARA no se pudo ejecutar";
+
+    /// <summary>
+    /// Texto del error de una ejecución. Si YARA no escribió nada es que el proceso no llegó a arrancar o se cerró
+    /// de forma anómala (p. ej. falta vcruntime140.dll): se indica de forma explícita para no confundirlo con una regla
+    /// defectuosa.
+    /// </summary>
+    public static string Failure(ToolLocator.ProcessResult r)
+    {
+        var text = (r.StdErr + r.StdOut).Trim();
+        if (text.Length > 0) return text;
+        if (r.TimedOut) return $"{NotStarted}: tiempo agotado";
+        return unchecked((uint)r.ExitCode) == 0xC0000135
+            ? $"{NotStarted}: falta una DLL (0xC0000135), p. ej. vcruntime140.dll del runtime de Visual C++"
+            : $"{NotStarted} (código 0x{r.ExitCode:X8})";
     }
 
     /// <summary>
-    /// "could not open file" al compilar suele indicar que otro antivirus (p. ej. Defender) bloqueó el
-    /// archivo temporal con el texto de la regla: es un problema de entorno, no de la regla.
+    /// Errores del entorno, no de la regla: "could not open file" al compilar suele indicar que otro antivirus
+    /// (p. ej. Defender) bloqueó el archivo temporal con el texto de la regla; o YARA no pudo ejecutarse.
     /// </summary>
     public static bool IsEnvironmentError(string? error) =>
-        error is not null && error.Contains("could not open file", StringComparison.OrdinalIgnoreCase);
+        error is not null && (error.Contains("could not open file", StringComparison.OrdinalIgnoreCase) || error.StartsWith(NotStarted, StringComparison.Ordinal));
 
     /// <summary>Comprueba que un conjunto compilado (.yarc) carga en esta versión de YARA.</summary>
     public async Task<string?> TestCompiledAsync(string compiled, string tempDir, CancellationToken ct = default)
@@ -60,7 +77,7 @@ public sealed partial class YaraCli
         try
         {
             var r = await ToolLocator.RunAsync(YaraExe, ["-C", "-w", compiled, probe], TimeSpan.FromSeconds(60), ct);
-            return r.ExitCode == 0 ? null : (r.StdErr + r.StdOut).Trim();
+            return r.ExitCode == 0 ? null : Failure(r);
         }
         finally
         {

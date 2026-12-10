@@ -11,7 +11,7 @@ namespace Santalla.Engine.Heuristics;
 /// </summary>
 public static class DefaultBehaviorRules
 {
-    public const int Version = 6;
+    public const int Version = 7;
     private const string Scripts = ".ps1,.psm1,.psd1,.bat,.cmd,.vbs,.vbe,.js,.jse,.wsf,.wsh,.hta,.lnk,.sct,.py,.pyw";
     private const string Python = ".py,.pyw";
     private const string Notes = ".txt,.html,.htm,.hta,.rtf";
@@ -66,6 +66,7 @@ public static class DefaultBehaviorRules
         // --- LOLBins ---
         S("lolbin.certutil", @"certutil(?:\.exe)?\s+[^\r\n]*-urlcache[^\r\n]*\s-f\b|certutil(?:\.exe)?\s+[^\r\n]*-decode\b", 25, "certutil usado para descargar/decodificar"),
         S("lolbin.bitsadmin", @"bitsadmin(?:\.exe)?\s+/transfer", 15, "bitsadmin usado para descargar"),
+        S("bat.download_run", @"(?:certutil(?:\.exe)?\s+[^\r\n]*-urlcache|bitsadmin(?:\.exe)?\s+/transfer|curl(?:\.exe)?\s+[^\r\n]*\s-o\s)[^\r\n]*%(?:temp|tmp|appdata|localappdata|public|programdata)%[\s\S]{0,300}?\b(?:start|call)\b[^\r\n]{0,20}%(?:temp|tmp|appdata|localappdata|public|programdata)%", 35, "Descarga a una carpeta temporal y ejecución del archivo descargado"),
         S("lolbin.mshta", @"mshta(?:\.exe)?\s+[""']?(?:https?:|javascript:|vbscript:)", 35, "mshta ejecutando contenido remoto/inline"),
         S("lolbin.regsvr32", @"regsvr32[^\r\n]*/i:\s*https?:[^\r\n]*scrobj", 40, "regsvr32 Squiblydoo"),
         S("lolbin.rundll32_js", @"rundll32[^\r\n]*javascript:", 40, "rundll32 ejecutando JavaScript"),

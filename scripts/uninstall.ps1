@@ -12,7 +12,21 @@
 #>
 param([switch]$RemoveData, [switch]$RemoveSignatures, [switch]$Force)
 $ErrorActionPreference = 'Stop'
+# Igual que el instalador: siempre en el PowerShell de 64 bits (rutas y registro sin redirección).
+if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+    $relaunch = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath)
+    foreach ($p in $PSBoundParameters.GetEnumerator()) { if ($p.Value) { $relaunch += "-$($p.Key)" } }
+    & (Join-Path $env:windir 'SysNative\WindowsPowerShell\v1.0\powershell.exe') @relaunch
+    exit $LASTEXITCODE
+}
 $target = Join-Path $env:ProgramFiles "SantallaAV"
+# Carpetas donde puede haber quedado el programa: la del servicio registrado, la de la clave de registro (incluida la
+# vista de 32 bits, de instalaciones antiguas hechas desde un PowerShell de 32 bits) y la ruta por defecto.
+$svcPath = (Get-CimInstance Win32_Service -Filter "Name='SantallaAV'" -ErrorAction SilentlyContinue).PathName
+$targets = @($target) + @(
+    if ($svcPath) { Split-Path ($svcPath.Trim('"')) }
+    foreach ($k in 'HKLM:\SOFTWARE\SantallaAV', 'HKLM:\SOFTWARE\WOW6432Node\SantallaAV') { (Get-ItemProperty $k -ErrorAction SilentlyContinue).InstallDir }
+) | Where-Object { $_ -and (Split-Path $_ -Leaf) -eq 'SantallaAV' } | Select-Object -Unique
 $data = Join-Path $env:ProgramData "SantallaAV"
 $log = Join-Path $env:TEMP ("santalla-uninstall-{0:yyyyMMdd-HHmmss}.log" -f (Get-Date))
 Start-Transcript -Path $log | Out-Null
@@ -48,9 +62,11 @@ Get-ChildItem C:\Users -Directory -ErrorAction SilentlyContinue | ForEach-Object
 
 Remove-Item (Join-Path ([Environment]::GetFolderPath('CommonPrograms')) "Santalla AV.lnk") -ErrorAction SilentlyContinue
 $path = [Environment]::GetEnvironmentVariable("Path", "Machine")
-[Environment]::SetEnvironmentVariable("Path", (($path -split ';') | Where-Object { $_ -and $_ -ne $target }) -join ';', "Machine")
-foreach ($dir in $target, "$target.new", "$target.old") { if (Test-Path $dir) { Remove-Item $dir -Recurse -Force } }
-Remove-Item 'HKLM:\SOFTWARE\SantallaAV' -Recurse -ErrorAction SilentlyContinue
+[Environment]::SetEnvironmentVariable("Path", (($path -split ';') | Where-Object { $_ -and $_ -notin $targets }) -join ';', "Machine")
+foreach ($t in $targets) {
+    foreach ($dir in $t, "$t.new", "$t.old") { if (Test-Path $dir) { Remove-Item $dir -Recurse -Force; "Eliminado: $dir" } }
+}
+Remove-Item 'HKLM:\SOFTWARE\SantallaAV', 'HKLM:\SOFTWARE\WOW6432Node\SantallaAV' -Recurse -ErrorAction SilentlyContinue
 
 if ($RemoveData) {
     if (Test-Path $data) { Remove-Item $data -Recurse -Force }

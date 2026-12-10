@@ -144,7 +144,17 @@ public sealed class SantallaRuntime : IDisposable
             var name = Path.GetFileNameWithoutExtension(file);
             var text = File.ReadAllText(file);
             var (id, isNew) = Db.Yara.Add(new YaraRuleSource(name, "local", "Santalla-Proprietary", text), ValidationState.Active);
-            if (!isNew) continue;
+            if (!isNew)
+            {
+                // Las reglas propias se validan antes de publicarse: si constan como rechazadas fue por un fallo del
+                // entorno (versiones ≤ 0.3.0 rechazaban todas cuando YARA no podía arrancar). Se reactivan.
+                if (existing.FirstOrDefault(r => r.Id == id)?.State == ValidationState.Rejected)
+                {
+                    Db.Yara.SetState(id, ValidationState.Active);
+                    Log.Warn($"Regla YARA propia reactivada (estaba rechazada por un error del entorno): {name}");
+                }
+                continue;
+            }
             foreach (var old in existing.Where(r => r.Name == name && r.Id != id && r.State is ValidationState.Active or ValidationState.Approved))
                 Db.Yara.SetState(old.Id, ValidationState.Expired);
             Log.Info($"Regla YARA propia cargada: {name}");

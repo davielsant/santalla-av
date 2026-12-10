@@ -132,4 +132,18 @@ Cada corrección se refleja en este documento con su commit y su prueba.
 | S8 señuelos ajenos en cualquier unidad | ✅ corregido: solo cuentan dentro de las carpetas protegidas. Además, cierre de alertas revisadas | `a89f942` | `ProtectionTests.Canary_modification…` |
 | S9 (nuevo) privacidad: la base operacional (historial, incidentes) es legible por todos los usuarios del equipo | ⏳ pendiente: servirla por IPC filtrada por usuario y restringir su ACL | — | — |
 | Licencias de fuentes | ✅ perfil `Commercial`/`PersonalResearch` | `cb0d124` | `LicensingTests` |
-| Instalador: actualización, reparación, rollback, registro | 🧪 actualización probada en real; reparación y desinstalación sin ejecutar en real | `5bd57ea` | `docs/TEST_RESULTS.md` |
+| Instalador: actualización, reparación, rollback, registro | ✅ instalación limpia, actualización y desinstalación probadas en VM (Windows 10 1607 y Windows 11); reparación sin ejecutar en real | `5bd57ea`, v0.3.1 | `docs/TEST_RESULTS.md` (laboratorio) |
+
+### Hallazgos del laboratorio de VM (v0.3.1, 2026-12-10)
+
+Encontrados al instalar en máquinas limpias (Windows 10 1607 sin actualizar y Windows 11). En el equipo de desarrollo no se veían porque tenía instalados el runtime de Visual C++ y .NET Framework 4.8.
+
+| Hallazgo | Gravedad | Estado | Prueba |
+|---|---|---|---|
+| L1 Un fallo de WMI (`System.Management` en .NET 10 carga el `wminet_utils.dll` de .NET Framework; el de 4.6.2, que trae 1607, "does not have all required functions") **detenía el servicio completo** | Alta | ✅ el monitor de procesos se desactiva con aviso y el resto sigue; el PID del servicio se obtiene del gestor de servicios sin WMI. 🧪 El instalador instala .NET Framework 4.8 si el paquete lo incluye: falta verificar en 1607 que 4.8 resuelve WMI | `ServiceChannelTests.Service_process_id…`; servicio estable en 1607 |
+| L2 `yara64.exe` no arrancaba sin `vcruntime140.dll` (0xC0000135): **0 reglas YARA** | Alta | ✅ el paquete incluye el runtime junto a YARA | YARA activo en las dos VM |
+| L3 Con L2, el aislamiento de reglas defectuosas **marcaba todas las reglas como rechazadas** de forma persistente | Alta | ✅ un fallo de la herramienta es error de entorno; las reglas propias rechazadas se reactivan al arrancar | `TechniqueRuleTests.A_yara_process_that_cannot_start…` |
+| L4 **Licencias:** en perfil `Commercial` sin activación, clamd cargaba bases oficiales ya presentes en disco (solo se impedía descargarlas) | Alta | ✅ clamd carga solo las bases permitidas (carpeta aparte con enlaces) y se reinicia si el conjunto permitido cambia | `LicensingTests.ClamAv_databases_already_on_disk…`; VM |
+| L5 Instalador desde un PowerShell de 32 bits: instalaba en `Program Files (x86)` y escribía el registro redirigido; una instalación nueva fallida decía "se restaura la anterior" y dejaba el servicio reiniciándose | Media | ✅ instalador y desinstalador se relanzan en 64 bits; instalación nueva fallida = servicio detenido; el desinstalador limpia también la ubicación de 32 bits | VM 1607 |
+| L6 Detección: códigos de carácter en un array convertidos en bucle (JS) y `certutil` que descarga a `%TEMP%` y lo ejecuta no se detectaban | Media | ✅ decodificación de arrays imprimibles y regla `bat.download_run` | `DeobfuscationTests`; banco de 4 638 archivos sin FP |
+| L7 El registro de errores no mostraba la causa interna de las excepciones | Baja | ✅ cadena de causas en el registro | `ServiceChannelTests.Error_logs_include…` |

@@ -1,6 +1,7 @@
 using System.Text;
 using Santalla.Core.Models;
 using Santalla.Engine;
+using Santalla.Engine.Yara;
 
 namespace Santalla.Tests;
 
@@ -40,6 +41,37 @@ public class TechniqueRuleTests : IDisposable
             "\\Google\\Chrome\\User Data", "encrypted_key", "\\Exodus\\", "\\Electrum\\wallets", "\\Telegram Desktop\\tdata")));
         byte[] beacon = [0x00, 0x01, 0x00, 0x01, 0x00, 0x02, 0x12, 0x34, 0x00, 0x02, 0x00, 0x01, 0x00, 0x02, 0x00, 0x50, 0x00, 0x03, 0x00, 0x02, 0x00, 0x04, 0x00, 0x00, 0xEA, 0x60];
         Assert.Equal("Backdoor.CobaltStrike.Beacon", await Threat("cfg.bin", new byte[100].Concat(beacon).Concat(new byte[100]).ToArray()));
+    }
+
+    [Fact]
+    public void A_yara_process_that_cannot_start_is_an_environment_error_not_a_bad_rule()
+    {
+        // En Windows sin el runtime de Visual C++ yara.exe termina con 0xC0000135 sin escribir nada: antes se tomaba
+        // como "regla defectuosa" y se rechazaban todas las reglas.
+        var missingDll = YaraCli.Failure(new ToolLocator.ProcessResult(unchecked((int)0xC0000135), "", "", false));
+        Assert.Contains("vcruntime140.dll", missingDll);
+        Assert.True(YaraCli.IsEnvironmentError(missingDll));
+        Assert.True(YaraCli.IsEnvironmentError(YaraCli.Failure(new ToolLocator.ProcessResult(-1, "", "", true))));
+        var syntax = YaraCli.Failure(new ToolLocator.ProcessResult(1, "", "chk.yar(3): error: syntax error, unexpected identifier", false));
+        Assert.False(YaraCli.IsEnvironmentError(syntax));
+    }
+
+    [Fact]
+    public async Task Scans_can_ignore_cached_verdicts()
+    {
+        // Un ejecutable firmado de Windows da veredicto Seguro, que se guarda en caché.
+        var path = _env.File("notepad_copy.exe", File.ReadAllBytes(Path.Combine(Environment.SystemDirectory, "notepad.exe")));
+        using var rt = _env.Runtime();
+        async Task<ScanResult> Scan(bool useCache)
+        {
+            ScanResult? result = null;
+            await rt.Scanner.ScanAsync(new ScanRequest { Kind = ScanKind.Custom, Paths = [path], UseReputation = false, UseCache = useCache, OnResult = r => result = r }, null, CancellationToken.None);
+            return result!;
+        }
+        var first = await Scan(useCache: true);
+        Assert.Equal(Verdict.Safe, first.Assessment.Verdict);
+        Assert.True((await Scan(useCache: true)).FromCache);
+        Assert.False((await Scan(useCache: false)).FromCache);
     }
 
     [Fact]

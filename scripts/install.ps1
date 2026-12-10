@@ -23,9 +23,22 @@ param(
     [string]$Source = $PSScriptRoot,
     [string]$Target = (Join-Path $env:ProgramFiles "SantallaAV"),
     [switch]$Repair,
-    [ValidateSet('Commercial', 'PersonalResearch')][string]$Profile = 'Commercial'
+    [ValidateSet('Commercial', 'PersonalResearch')][string]$Profile = 'Commercial',
+    [switch]$SkipPrerequisites
 )
 $ErrorActionPreference = 'Stop'
+# Desde un PowerShell de 32 bits (p. ej. una consola remota de 32 bits) $env:ProgramFiles apunta a "Program Files (x86)"
+# y el registro se redirige: se vuelve a lanzar en el PowerShell de 64 bits con los mismos parámetros.
+if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+    $ps64 = Join-Path $env:windir 'SysNative\WindowsPowerShell\v1.0\powershell.exe'
+    $relaunch = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath)
+    foreach ($p in $PSBoundParameters.GetEnumerator()) {
+        if ($p.Value -is [switch]) { if ($p.Value) { $relaunch += "-$($p.Key)" } }
+        else { $relaunch += "-$($p.Key)", $p.Value }
+    }
+    & $ps64 @relaunch
+    exit $LASTEXITCODE
+}
 $data = Join-Path $env:ProgramData "SantallaAV"
 $regKey = 'HKLM:\SOFTWARE\SantallaAV'
 $logDir = Join-Path $data "logs"
@@ -35,7 +48,7 @@ Start-Transcript -Path $log -Append | Out-Null
 trap {
     "ERROR en la instalación: $($_.Exception.Message) ($($_.InvocationInfo.PositionMessage))"
     # Nunca dejar el equipo sin protección: si hay una instalación utilizable, se vuelve a arrancar el servicio.
-    if ((Get-Service SantallaAV -ErrorAction SilentlyContinue) -and (Test-Path (Join-Path $Target "SantallaService.exe"))) {
+    if (-not $noRestart -and (Get-Service SantallaAV -ErrorAction SilentlyContinue) -and (Test-Path (Join-Path $Target "SantallaService.exe"))) {
         Start-Service SantallaAV -ErrorAction SilentlyContinue
         "Servicio SantallaAV: $((Get-Service SantallaAV).Status) (instalación anterior)"
     }
@@ -120,6 +133,30 @@ function Set-Shortcuts {
     if (($path -split ';') -notcontains $Target) { [Environment]::SetEnvironmentVariable("Path", "$path;$Target", "Machine") }
 }
 
+# Requisito: .NET Framework 4.8. El monitor de procesos usa WMI, y WMI desde .NET 10 carga wminet_utils.dll de .NET
+# Framework: con versiones anteriores (p. ej. 4.6.2 de Windows 10 1607 sin actualizar) ese monitor no funciona; el resto
+# de la protección sí. Si el paquete incluye el instalador sin conexión de Microsoft (prereqs\ndp48*.exe), se instala.
+function Install-Prerequisites {
+    $release = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full' -ErrorAction SilentlyContinue).Release
+    if ($release -ge 528040) { ".NET Framework: 4.8 o posterior (release $release)"; return }
+    $fx = Get-ChildItem (Join-Path $Source 'prereqs') -Filter 'ndp48*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($SkipPrerequisites -or -not $fx) {
+        "AVISO: .NET Framework 4.8 no está instalado (release $release): el monitor de procesos no estará disponible hasta instalarlo."
+        return
+    }
+    $sig = Get-AuthenticodeSignature $fx.FullName
+    if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+        throw "El instalador de .NET Framework del paquete no tiene una firma válida de Microsoft ($($sig.Status))"
+    }
+    "Instalando .NET Framework 4.8 (release actual $release)…"
+    $p = Start-Process $fx.FullName -ArgumentList '/q', '/norestart' -Wait -PassThru
+    switch ($p.ExitCode) {
+        0 { ".NET Framework 4.8 instalado." }
+        { $_ -in 1641, 3010 } { ".NET Framework 4.8 instalado; requiere reiniciar el equipo."; $script:rebootNeeded = $true }
+        default { "AVISO: el instalador de .NET Framework 4.8 terminó con el código $($p.ExitCode); el monitor de procesos no estará disponible." }
+    }
+}
+
 function Wait-Running([int]$seconds) {
     $deadline = (Get-Date).AddSeconds($seconds)
     while ((Get-Date) -lt $deadline) {
@@ -159,6 +196,9 @@ if ($Repair) {
     Stop-Transcript | Out-Null
     exit 0
 }
+
+$rebootNeeded = $false
+Install-Prerequisites
 
 if ($installed.State -eq 'Installing') { "Se detectó una instalación interrumpida: se repite completa." }
 if (-not (Test-Path $regKey)) { New-Item $regKey | Out-Null }
@@ -206,15 +246,20 @@ Register-Service
 Set-Shortcuts
 Start-Service SantallaAV
 if (-not (Wait-Running 90)) {
-    "El servicio no arranca con la versión nueva: se restaura la anterior."
     Stop-Santalla
     if (Test-Path $backup) {
+        "El servicio no arranca con la versión nueva: se restaura la anterior."
         Remove-Item $Target -Recurse -Force
         Rename-Item $backup $Target
         Start-Service SantallaAV -ErrorAction SilentlyContinue
         Set-ItemProperty $regKey -Name State -Value 'Installed'
+        throw "Actualización revertida: el servicio no arrancó (ver registros en $logDir)"
     }
-    throw "Actualización revertida: el servicio no arrancó (ver registros en $logDir)"
+    # Instalación nueva sin versión anterior: el servicio queda detenido (no en un bucle de reinicios) y el estado
+    # "Installing" hace que la próxima ejecución repita la instalación completa.
+    Set-Service SantallaAV -StartupType Manual
+    $noRestart = $true
+    throw "La instalación nueva no arranca: el servicio queda detenido (ver registros en $logDir)"
 }
 if (Test-Path $backup) { Remove-Item $backup -Recurse -Force -ErrorAction SilentlyContinue }
 
@@ -227,4 +272,5 @@ Set-ItemProperty $regKey -Name State -Value 'Installed'
 "Santalla AV $($manifest.version) instalado en $Target. Servicio: $((Get-Service SantallaAV).Status). Datos: $data"
 "Permisos: programa y datos de solo lectura para usuarios; cuarentena y credenciales solo SYSTEM/Administradores."
 "Windows puede mostrar un aviso de editor desconocido: los ejecutables no llevan firma Authenticode (ver docs/COMMERCIALIZATION.md)."
+if ($rebootNeeded) { "REINICIE el equipo para completar .NET Framework 4.8: el monitor de procesos se activará tras el reinicio." }
 Stop-Transcript | Out-Null

@@ -6,10 +6,11 @@ Antivirus modular para **Windows 11 y Windows 10 x64** (C#/.NET 10, SQLite, YARA
 * Protección en tiempo real como servicio de Windows.
 * Modelo de seguridad en el que **solo el servicio modifica los datos protegidos**.
 
-> **Estado (2026-12-08, v0.3.0):** fases 1–3 implementadas; proyecto de evolución V2 en curso.
+> **Estado (2026-12-10, v0.3.1):** fases 1–3 implementadas; proyecto de evolución V2 en curso.
+> * **Probado en máquinas virtuales limpias** (Windows 10 1607 sin actualizar y Windows 11): instalación, actualización y desinstalación reales. Se corrigieron 7 fallos que solo aparecían fuera del equipo de desarrollo ([hallazgos](docs/AUDIT_V2.md#hallazgos-del-laboratorio-de-vm-v031-2026-12-10)).
 > * **Fase B completada:** motor de detección multicapa. Banco de falsos positivos: **0 maliciosos y 2 sospechosos en 6 467 archivos legítimos** ([resultados](docs/TEST_RESULTS.md)).
 > * **Fase A completada:** auditoría integral, corrección de una escalada local a SYSTEM, permisos de ProgramData, IPC autenticada, perfil de licencias comercial, instalador con verificación y rollback.
-> * **105/105 pruebas automatizadas en verde.**
+> * **112/112 pruebas automatizadas en verde.**
 > * Detalle: [PROJECT_STATUS.md](PROJECT_STATUS.md) · [auditoría](docs/AUDIT_V2.md) · [resultados](docs/TEST_RESULTS.md).
 
 Santalla AV es una **capa complementaria**: convive con Microsoft Defender (nunca lo desactiva) y no pretende
@@ -123,6 +124,7 @@ santalla abusech set-key   # MalwareBazaar, ThreatFox, URLhaus
 santalla status                  # motores, firmas, protección en tiempo real
 santalla service status          # estado del servicio por la tubería local
 santalla scan                    # análisis rápido (o una ruta; --quarantine para aislar)
+santalla scan <ruta> --no-cache   # reanaliza todo, sin veredictos en caché
 santalla quarantine list         # requiere administrador con el servicio instalado
 santalla feeds status            # fuentes de firmas y última actualización
 santalla update check            # paquete de inteligencia firmado
@@ -131,6 +133,12 @@ santalla verify                  # integridad del programa y de las bases
 
 GUI: **Santalla AV** en el menú Inicio (12 secciones: panel principal, análisis, tiempo real, cuarentena,
 historial, inteligencia, exclusiones, actualizaciones, configuración, registros…).
+
+## Requisitos
+
+* Windows 10 (desde 1607) o Windows 11, **64 bits**. Probado en VM con Windows 10 1607 sin actualizar y Windows 11 ([resultados](docs/TEST_RESULTS.md)).
+* **.NET Framework 4.8** para el monitor de procesos (WMI). Windows 10 1903 y posteriores ya lo traen. En versiones anteriores, el instalador lo instala si el paquete incluye `prereqs\ndp48*.exe`. Sin él, el resto de la protección funciona y el servicio avisa.
+* No hace falta instalar .NET 10 ni el runtime de Visual C++: el paquete es autocontenido.
 
 ## Desarrollo
 

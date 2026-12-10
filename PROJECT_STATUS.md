@@ -1,6 +1,6 @@
 ﻿# PROJECT_STATUS — Santalla AV
 
-Última actualización: 2026-12-08 · Versión **0.3.0** · Proyecto de evolución V2: **Fases A y B completadas** · siguiente: Fase C (ETW, AMSI, memoria) · 105 pruebas en verde
+Última actualización: 2026-12-10 · Versión **0.3.1** · Proyecto de evolución V2: **Fases A y B completadas** y validadas en VM (Windows 10 1607 y Windows 11) · siguiente: Fase C (ETW, AMSI, memoria) · 112 pruebas en verde
 
 Documentos del proyecto V2:
 * [docs/AUDIT_V2.md](docs/AUDIT_V2.md): auditoría y seguimiento de hallazgos.
@@ -13,7 +13,7 @@ Documentos del proyecto V2:
 
 | Fase | Contenido | Estado |
 |---|---|---|
-| A — Auditoría y seguridad | Auditoría integral; ACL de ProgramData; servicio como único escritor; IPC autenticada; binarios confiables; instalador con actualización, reparación y rollback; integridad; perfil de licencias | ✅ (desinstalación sin ejecutar en real) |
+| A — Auditoría y seguridad | Auditoría integral; ACL de ProgramData; servicio como único escritor; IPC autenticada; binarios confiables; instalador con actualización, reparación y rollback; integridad; perfil de licencias | ✅ (instalación, actualización y desinstalación probadas en VM) |
 | B — Motor de detección | PE avanzado, empaquetadores, scripts, documentos, YARA propias, correlación de evidencias, perfiles de rendimiento | ✅ (sin desempaquetado de capas internas; ver detalle) |
 | C — Protección moderna | ETW, AMSI, memoria, inyección, ransomware, persistencia | ⏳ |
 | D — ML local | ML.NET, características, modelos, evaluación de FP | ⏳ |
@@ -170,6 +170,12 @@ Leyenda: ✅ implementado y probado · 🧪 implementado, prueba parcial · ⏳ 
 10. ZIP cifrados no se inspeccionan; RAR/7z solo vía ClamAV. Rutas no ASCII en YARA sin probar.
 
 ## Registro de cambios
+
+* 2026-12-10 (v0.3.1, laboratorio de VM) — Primeras pruebas en máquinas limpias (Windows 10 1607 sin actualizar y
+  Windows 11) por SSH desde el equipo de desarrollo. Corregidos 7 fallos (L1–L7 en docs/AUDIT_V2.md): el servicio ya
+  no se detiene si falta WMI; YARA incluye su runtime de Visual C++; un fallo de YARA ya no rechaza las reglas; clamd
+  solo carga las bases permitidas por el perfil de uso; instalador siempre en 64 bits y con .NET Framework 4.8 opcional;
+  detección de arrays de códigos de carácter y de descarga+ejecución con certutil.
 
 * 2026-12-08 (v0.3.0, Fase B) — Motor de detección multicapa: PE avanzado, identificación de empaquetadores,
   desofuscación de scripts, analizador de documentos, 6 reglas YARA propias, correlación de evidencias (síntomas de

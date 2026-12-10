@@ -80,6 +80,21 @@ public static class FeedLicensing
         };
     }
 
+    /// <summary>
+    /// Fuente de una base de firmas de ClamAV según su nombre de archivo: main/daily/bytecode son las oficiales; rfxn.*
+    /// es R-fx; las de autores terceros que distribuye SaneSecurity se reconocen por su prefijo; el resto de bases no
+    /// oficiales que gestiona Santalla son de SaneSecurity.
+    /// </summary>
+    public static string ClamAvDatabaseFeed(string fileName)
+    {
+        var name = Path.GetFileNameWithoutExtension(fileName);
+        if (name.Equals("main", StringComparison.OrdinalIgnoreCase) || name.Equals("daily", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("bytecode", StringComparison.OrdinalIgnoreCase)) return ClamAvOfficial;
+        if (name.StartsWith("rfxn", StringComparison.OrdinalIgnoreCase)) return Rfxn;
+        string[] thirdParty = ["bofhland", "porcupine", "winnow", "MiscreantPunch"];
+        return thirdParty.Any(p => name.StartsWith(p, StringComparison.OrdinalIgnoreCase)) ? SaneSecurityThirdParty : SaneSecurity;
+    }
+
     /// <summary>Licencias de reglas YARA que no se aceptan en el perfil comercial aunque estén en la lista configurada.</summary>
     public static readonly string[] NotForProprietaryProducts =
         ["GPL-2.0", "GPL-3.0", "GPLv2", "GPLv3", "LGPL-3.0", "Elastic License v2", "Elastic License 2.0"];

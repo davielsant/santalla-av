@@ -23,7 +23,7 @@ public sealed class Commands(SantallaRuntime rt, Protection.ISantallaBackend bac
         Análisis
           status                               Estado de protección, motores e inteligencia
           scan [rutas…] [--quick|--full]       Analiza (por defecto: análisis rápido)
-               [--no-reputation] [--quarantine] [--json] [--all]
+               [--no-reputation] [--no-cache] [--quarantine] [--json] [--all]
           history | incidents                  Historial de análisis / incidentes
           incidents close [--path <prefijo>]   Marca como revisadas las alertas abiertas (administrador)
           verify                               Integridad del programa (manifest.json) y de las bases
@@ -138,7 +138,7 @@ public sealed class Commands(SantallaRuntime rt, Protection.ISantallaBackend bac
         var json = cli.Has("json");
         var results = new List<ScanResult>();
         // Con el servicio, el análisis lo ejecuta el servicio (solo sobre archivos que este usuario puede leer).
-        var job = await backend.StartScanAsync(kind, kind == ScanKind.Custom ? paths : null, !cli.Has("no-reputation"));
+        var job = await backend.StartScanAsync(kind, kind == ScanKind.Custom ? paths : null, !cli.Has("no-reputation"), useCache: !cli.Has("no-cache"));
         using var reg = ct.Register(() => backend.CancelScanAsync(job));
         Protection.ScanJobStatus s;
         var index = 0;

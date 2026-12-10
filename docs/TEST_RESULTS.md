@@ -2,6 +2,62 @@
 
 Solo se anotan resultados ejecutados de verdad. Lo no medido se marca como tal.
 
+## v0.3.1 — Laboratorio de máquinas virtuales (2026-12-10)
+
+### Entorno
+* Anfitrión: MacBook Intel con macOS 13 y VirtualBox 7.2, enlazado por cable con el equipo de desarrollo. Pruebas por SSH con clave, a través del MacBook.
+* Las VM usan una red solo-anfitrión **sin Internet ni ruta hacia la LAN**. Tienen el portapapeles, el arrastre de archivos y las carpetas compartidas desactivados, y hay instantáneas limpias.
+* **Windows 10 Pro 1607**, compilación 14393.0, sin ninguna actualización. .NET Framework 4.6.2, sin runtime de Visual C++. 2 vCPU, 3 GB.
+* **Windows 11 Home**, compilación 26300. .NET Framework 4.8.1. 2 vCPU, 4 GB.
+* Paquete autocontenido win-x64 (714 archivos), verificado con SHA-256 antes de instalar. Las bases oficiales de ClamAV se copiaron desde el equipo de desarrollo porque las VM no tienen Internet.
+* No se usó malware real: solo muestras sintéticas inofensivas (texto con patrones).
+
+### Fallos encontrados y corregidos
+Los fallos L1–L7 se detallan en [AUDIT_V2.md](AUDIT_V2.md#hallazgos-del-laboratorio-de-vm-v031-2026-12-10). En el equipo de desarrollo no aparecían porque ya tenía instalados el runtime de Visual C++ y .NET Framework 4.8. Los más graves:
+* En 1607, el servicio se detenía al arrancar.
+* Sin el runtime de Visual C++, YARA no funcionaba y todas sus reglas acababan rechazadas.
+* En el perfil Commercial, clamd cargaba bases que el perfil no permite.
+
+### Resultados con la versión corregida
+
+| Prueba | Windows 10 1607 | Windows 11 |
+|---|---|---|
+| .NET 10 (autocontenido) arranca | ✅ | ✅ |
+| Instalación limpia (perfil Commercial), desde una consola de 32 bits | ✅ relanzada en 64 bits, en `C:\Program Files\SantallaAV` | ✅ |
+| Desinstalación real (`-RemoveData -Force`) | ✅ 9 señuelos retirados, sin restos (incluida la ubicación de 32 bits) | — |
+| Actualización sobre una instalación existente | ✅ (28–61 s) | ✅ (85–134 s) |
+| Integridad (`santalla verify`) | ✅ 714 archivos | ✅ |
+| Monitor de procesos | ⚠️ no disponible: WMI necesita un .NET Framework posterior a 4.6.2. El servicio sigue funcionando y avisa | ✅ traza de kernel (WMI) |
+| YARA | ✅ 5 reglas activas | ✅ |
+| Muestras sintéticas (descarga y ejecución en PowerShell, `-EncodedCommand`, JS con array de códigos, `certutil` a `%TEMP%`, borrado de instantáneas) | **5/5** sospechosas (antes de corregir: 3/5) | **5/5** |
+| Falsos positivos: `System32\drivers` completo | 0 de 522 | 0 de 546 |
+| ClamAV, perfil Commercial **sin** activación del usuario | ✅ clamd no arranca: las bases presentes no están permitidas | ✅ |
+| ClamAV con activación (`userOptIn: clamav-official`) | ✅ 3 642 942 firmas | ✅ |
+| Reinicio de Windows | ✅ servicio en marcha 9 s después del arranque; ClamAV, YARA e integridad correctos | ✅ 15 s |
+
+### Rendimiento (2 vCPU, `System32\drivers`, ClamAV activo, `scan --no-cache`)
+
+| Perfil | 1607: análisis / CPU / RAM servicio | Windows 11: análisis / CPU / RAM servicio | clamd |
+|---|---|---|---|
+| LowImpact | 6–9 s / 11 s / 92 MB | 9–15 s / 16 s / 129 MB | ≈ 950 MB |
+| Balanced | 8–12 s / 11–12 s / 87–92 MB | 11–17 s / 14–15 s / 118–120 MB | ≈ 950 MB |
+| Intensive | 8–10 s / 12 s / 85 MB | 11–12 s / 14 s / 113 MB | ≈ 950 MB |
+
+* **Con 2 núcleos y unos 530 archivos, los tres perfiles rinden igual**: las diferencias están dentro del ruido. Sus efectos de paralelismo solo se notaron en el equipo de desarrollo (1 500 archivos de System32: 72 / 48 / 45 s, ver v0.3.0).
+* **Justo después de instalar o arrancar**, clamd carga 3,6 M de firmas durante unos 2 minutos, con picos de **≈ 1,8 GB de RAM** y CPU alta. Un análisis lanzado en ese intervalo tardó entre 77 y 129 s, en lugar de unos 10 s. Con 2 vCPU la carga superó los 120 s que esperaba Santalla, así que la espera se amplió a 300 s.
+* En equipos con 4 GB de RAM, clamd (≈ 1 GB) es el componente más pesado. Activarlo es una decisión de cada instalación.
+
+### Otros cambios verificados
+* `santalla scan --no-cache` (nuevo): fuerza el reanálisis sin veredictos en caché. Sin esta opción, las mediciones de rendimiento salían falseadas por la caché.
+* Banco de falsos positivos con la lógica 7: **4 638 archivos** legítimos (paquetes npm, Documentos y proyectos de desarrollo). Solo 3 sospechosos, y los tres son las muestras sospechosas sintéticas del propio proyecto, así que **0 falsos positivos**. La regla nueva `bat.download_run` no se activó en ningún archivo legítimo.
+* Pruebas automatizadas: **112/112** (7 nuevas).
+
+### No verificado
+* **Que .NET Framework 4.8 resuelva WMI en 1607.** El instalador ya instala 4.8 si el paquete incluye `prereqs\ndp48*.exe`, pero el instalador sin conexión de Microsoft aún no se ha descargado.
+* La interfaz gráfica en las VM: requiere una sesión interactiva y no se puede probar por SSH.
+* La tasa de detección con malware real (pendiente: muestras que descargue el usuario dentro de la VM).
+* La reparación (`-Repair`) en uso real.
+
 ## v0.3.0 — Fase B: motor de detección (2026-12-08)
 
 ### Pruebas automatizadas

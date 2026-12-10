@@ -12,6 +12,8 @@ Criterio: coste económico cero y compatibilidad con un futuro producto comercia
 | System.Security.Cryptography.ProtectedData | DPAPI | MIT | Sí | |
 | xUnit / Microsoft.NET.Test.Sdk | pruebas | Apache-2.0 / MIT | Sí | solo desarrollo |
 | YARA 4.6 (`yara64.exe`, `yarac64.exe`) | motor de patrones | BSD-3-Clause | Sí | redistribuible incluyendo el aviso de copyright |
+| Runtime de Visual C++ (`vcruntime140.dll`, `vcruntime140_1.dll`) junto a YARA | dependencia de `yara64.exe` | Licencia de Microsoft Visual Studio (archivos redistribuibles) | Sí | Distribución local junto a la aplicación, sin modificar; se toma del paquete oficial de ClamAV. Sin ella YARA no arranca en Windows sin el redistribuible instalado (0xC0000135) |
+| .NET Framework 4.8 (instalador sin conexión `ndp48-x86-x64-allos-enu.exe`), opcional en `prereqs\` | requisito del monitor de procesos (WMI) en Windows 10 1607 | Licencia del redistribuible de Microsoft .NET Framework | Sí | Solo se instala si el equipo tiene una versión anterior; el instalador comprueba la firma de Microsoft antes de ejecutarlo |
 | ClamAV 1.5 (`clamd`, `freshclam`) | motor de firmas | **GPL-2.0** | Sí, **como proceso separado** | No enlazar `libclamav` en proceso. Al redistribuir binarios ClamAV hay que ofrecer su código fuente (enlace al repositorio de Cisco-Talos basta con la oferta escrita). |
 
 ## Fuentes de inteligencia

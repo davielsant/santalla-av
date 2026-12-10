@@ -40,6 +40,41 @@ public class LicensingTests : IDisposable
     }
 
     [Fact]
+    public void ClamAv_databases_already_on_disk_are_loaded_only_if_the_profile_allows_them()
+    {
+        // Hallazgo del laboratorio: en Commercial sin activación, unas bases oficiales copiadas a mano se cargaban.
+        Assert.Equal(FeedLicensing.ClamAvOfficial, FeedLicensing.ClamAvDatabaseFeed("daily.cld"));
+        Assert.Equal(FeedLicensing.Rfxn, FeedLicensing.ClamAvDatabaseFeed("rfxn.hdb"));
+        Assert.Equal(FeedLicensing.SaneSecurityThirdParty, FeedLicensing.ClamAvDatabaseFeed("porcupine.ndb"));
+        Assert.Equal(FeedLicensing.SaneSecurity, FeedLicensing.ClamAvDatabaseFeed("junk.ndb"));
+
+        using var env = new TestEnv();
+        var db = Path.Combine(env.Paths.Root, "clamav", "db");
+        Directory.CreateDirectory(db);
+        var header = System.Text.Encoding.ASCII.GetBytes("ClamAV-VDB:07 Dec 2026 09-21 +0000:28207:100:90:x:x:x".PadRight(512));
+        File.WriteAllBytes(Path.Combine(db, "main.cvd"), header);
+        File.WriteAllText(Path.Combine(db, "rfxn.ndb"), "a:0:*:41424344\n");
+
+        var commercial = new SantallaSettings().ApplyLicensing();
+        var m = new Santalla.Engine.ClamAv.ClamAvManager(commercial.ClamAv, env.Paths, Santalla.Core.NullLog.Instance);
+        Assert.Empty(m.ReadDatabases());
+        Assert.Empty(m.UnofficialDatabases());
+        Assert.Equal(["main.cvd", "rfxn.ndb"], m.BlockedDatabases());
+
+        var optIn = new SantallaSettings();
+        optIn.Licensing.UserOptIn = [FeedLicensing.ClamAvOfficial];
+        m = new Santalla.Engine.ClamAv.ClamAvManager(optIn.ApplyLicensing().ClamAv, env.Paths, Santalla.Core.NullLog.Instance);
+        Assert.Single(m.ReadDatabases());
+        Assert.Equal(["rfxn.ndb"], m.BlockedDatabases());
+
+        var personal = new SantallaSettings();
+        personal.Licensing.Profile = UsageProfile.PersonalResearch;
+        m = new Santalla.Engine.ClamAv.ClamAvManager(personal.ApplyLicensing().ClamAv, env.Paths, Santalla.Core.NullLog.Instance);
+        Assert.Empty(m.BlockedDatabases());
+        Assert.Single(m.UnofficialDatabases());
+    }
+
+    [Fact]
     public void Existing_installations_keep_their_sources_as_personal_use()
     {
         var path = Path.Combine(_dir, "settings.json");

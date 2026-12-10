@@ -31,6 +31,25 @@ public class ServiceChannelTests : IDisposable
     }
 
     [Fact]
+    public void Service_process_id_comes_from_the_service_manager_without_wmi()
+    {
+        // Si el servicio está instalado y en marcha en este equipo, el PID coincide con su proceso; si no, no hay PID.
+        var running = System.Diagnostics.Process.GetProcessesByName("SantallaService").Select(p => p.Id).ToHashSet();
+        var pid = ServiceBackend.ServiceProcessId();
+        if (pid is null) Assert.Empty(running);
+        else Assert.Contains(pid.Value, running);
+    }
+
+    [Fact]
+    public void Error_logs_include_the_inner_cause()
+    {
+        var ex = new TypeInitializationException("System.Management.ManagementPath", new DllNotFoundException("wminet_utils.dll"));
+        var text = FileLog.Describe(ex);
+        Assert.Contains("TypeInitializationException", text);
+        Assert.Contains("DllNotFoundException: wminet_utils.dll", text);
+    }
+
+    [Fact]
     public async Task Protection_weakening_commands_require_an_elevated_administrator()
     {
         var svc = await StartServiceAsync();

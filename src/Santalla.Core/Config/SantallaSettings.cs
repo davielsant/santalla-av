@@ -64,6 +64,7 @@ public sealed class SantallaSettings
     {
         bool Blocked(string id) => !FeedLicensing.Allowed(id, Licensing);
         ClamAv.OfficialLicenseBlocked = Blocked(FeedLicensing.ClamAvOfficial);
+        ClamAv.DatabaseAllowed = file => !Blocked(FeedLicensing.ClamAvDatabaseFeed(file));
         Feeds.SaneSecurityBlocked = Blocked(FeedLicensing.SaneSecurity);
         Feeds.SaneSecurityThirdPartyBlocked = Blocked(FeedLicensing.SaneSecurityThirdParty);
         Feeds.RfxnBlocked = Blocked(FeedLicensing.Rfxn);
@@ -199,6 +200,11 @@ public sealed class ClamAvSettings
 {
     /// <summary>Calculado del perfil de uso: las bases oficiales no se descargan si no está permitido.</summary>
     [JsonIgnore] public bool OfficialLicenseBlocked { get; set; }
+    /// <summary>
+    /// Calculado del perfil de uso: si clamd puede cargar una base (por nombre de archivo). Las bases presentes en el
+    /// disco pero no permitidas (copiadas a mano o de una instalación anterior con otro perfil) no se cargan.
+    /// </summary>
+    [JsonIgnore] public Func<string, bool> DatabaseAllowed { get; set; } = _ => true;
     public bool Enabled { get; set; } = true;
     public string Host { get; set; } = "127.0.0.1";
     public int Port { get; set; } = 3310;

@@ -31,6 +31,8 @@ public static class ProtectionIpc
         public string? Arg { get; init; }
         public string? Value { get; init; }
         public bool Flag { get; init; }
+        /// <summary>scan.start: reanalizar sin usar veredictos en caché.</summary>
+        public bool NoCache { get; init; }
         public ScanKind? Kind { get; init; }
         public IReadOnlyList<string>? Paths { get; init; }
         public SettingsPatch? Patch { get; init; }
@@ -200,7 +202,7 @@ public static class ProtectionIpc
                     return new Response(false, Message: "Ruta inexistente o sin permiso de lectura");
                 var owner = caller.Clone();
                 Func<string, bool>? include = owner.IsAdmin ? null : owner.CanRead;
-                var id = jobs.Start(rt, kind, paths, req.Flag, include, owner);
+                var id = jobs.Start(rt, kind, paths, req.Flag, include, owner, useCache: !req.NoCache);
                 rt.Log.Info($"IPC: análisis {kind} solicitado por {caller.Name} (trabajo {id})");
                 return new Response(true) { JobId = id };
             }
@@ -327,17 +329,42 @@ public sealed class ServiceBackend(string pipeName = ProtectionIpc.PipeName, boo
         catch (InvalidOperationException) { return false; }
     }
 
-    /// <summary>PID del proceso del servicio (consulta WMI), para verificar quién atiende la tubería.</summary>
+    /// <summary>
+    /// PID del proceso del servicio, para verificar quién atiende la tubería. Se consulta al gestor de servicios
+    /// directamente (sin WMI, que puede faltar o fallar en sistemas antiguos).
+    /// </summary>
     public static int? ServiceProcessId()
     {
+        const uint ScManagerConnect = 0x0001, ServiceQueryStatus = 0x0004;
+        var scm = OpenSCManagerW(null, null, ScManagerConnect);
+        if (scm == IntPtr.Zero) return null;
         try
         {
-            using var s = new System.Management.ManagementObjectSearcher("SELECT ProcessId FROM Win32_Service WHERE Name='SantallaAV'");
-            foreach (var o in s.Get()) using (o) return Convert.ToInt32(o["ProcessId"]);
+            var svc = OpenServiceW(scm, "SantallaAV", ServiceQueryStatus);
+            if (svc == IntPtr.Zero) return null;
+            try
+            {
+                var buf = new byte[36]; // SERVICE_STATUS_PROCESS
+                if (!QueryServiceStatusEx(svc, 0 /* SC_STATUS_PROCESS_INFO */, buf, buf.Length, out _)) return null;
+                var pid = BitConverter.ToInt32(buf, 28);
+                return pid == 0 ? null : pid;
+            }
+            finally { CloseServiceHandle(svc); }
         }
-        catch (System.Management.ManagementException) { }
-        return null;
+        finally { CloseServiceHandle(scm); }
     }
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr OpenSCManagerW(string? machine, string? database, uint access);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr OpenServiceW(IntPtr scm, string name, uint access);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool QueryServiceStatusEx(IntPtr service, int infoLevel, byte[] buffer, int size, out int needed);
+
+    [DllImport("advapi32.dll")]
+    private static extern bool CloseServiceHandle(IntPtr handle);
 
     private async Task<ProtectionIpc.Response> Send(ProtectionIpc.Request r, TimeSpan timeout)
     {
@@ -352,9 +379,9 @@ public sealed class ServiceBackend(string pipeName = ProtectionIpc.PipeName, boo
         return new OpResult(resp.Ok, resp.Message ?? (resp.Ok ? "Hecho" : "Error")) { NeedsElevation = resp.NeedsElevation };
     }
 
-    public async Task<long> StartScanAsync(ScanKind kind, IReadOnlyList<string>? paths, bool useReputation)
+    public async Task<long> StartScanAsync(ScanKind kind, IReadOnlyList<string>? paths, bool useReputation, bool useCache = true)
     {
-        var r = await Send(new("scan.start") { Kind = kind, Paths = paths, Flag = useReputation }, Short).ConfigureAwait(false);
+        var r = await Send(new("scan.start") { Kind = kind, Paths = paths, Flag = useReputation, NoCache = !useCache }, Short).ConfigureAwait(false);
         return r.Ok ? r.JobId : throw new InvalidOperationException(r.Message ?? "No se pudo iniciar el análisis");
     }
 

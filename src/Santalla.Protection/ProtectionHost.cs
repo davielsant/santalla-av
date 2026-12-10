@@ -1,4 +1,5 @@
-﻿using Santalla.Core.Models;
+﻿using Santalla.Core;
+using Santalla.Core.Models;
 using Santalla.Host;
 
 namespace Santalla.Protection;
@@ -65,9 +66,11 @@ public sealed class ProtectionHost : IAsyncDisposable
         {
             _processes = new ProcessMonitor(_rt, Events, _files.Enqueue);
             try { _processes.Start(); }
-            catch (Exception ex) when (ex is System.Management.ManagementException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+            catch (Exception ex)
             {
-                _warnings.Add("Monitor de procesos no disponible: " + ex.Message);
+                // WMI puede faltar o estar dañado (p. ej. Windows 10 1607 sin actualizar): el resto de la protección sigue.
+                _rt.Log.Error("Monitor de procesos no disponible", ex);
+                _warnings.Add("Monitor de procesos no disponible: " + FileLog.Describe(ex));
                 _processes = null;
             }
         }

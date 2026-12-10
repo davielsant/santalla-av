@@ -99,7 +99,7 @@ public sealed partial class YaraEngine : IDetectionEngine
                 }
                 if (YaraCli.IsEnvironmentError(error))
                 {
-                    _log.Error("YARA: otro antivirus bloqueó los fuentes temporales de reglas; se mantiene el conjunto anterior: " + error);
+                    _log.Error("YARA: error del entorno (no de las reglas); se mantiene el conjunto anterior: " + error);
                     return _compiledFile is not null && File.Exists(_compiledFile) ? _compiledFile : null;
                 }
 

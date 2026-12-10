@@ -81,7 +81,7 @@ public interface ISantallaBackend
 {
     /// <summary>True si las operaciones las ejecuta el servicio.</summary>
     bool IsService { get; }
-    Task<long> StartScanAsync(ScanKind kind, IReadOnlyList<string>? paths, bool useReputation);
+    Task<long> StartScanAsync(ScanKind kind, IReadOnlyList<string>? paths, bool useReputation, bool useCache = true);
     Task<ScanJobStatus?> PollScanAsync(long jobId, int since);
     Task CancelScanAsync(long jobId);
     Task<OpResult> QuarantineAsync(string path, string sha256, string reason, string? threatName);
@@ -127,7 +127,7 @@ public sealed class ScanJobManager
         r.Assessment.Verdict >= Verdict.Suspicious || (r.Assessment.Verdict == Verdict.Unknown && r.Target.ContainerPath is null);
 
     /// <summary><paramref name="owner"/> se libera al terminar (p. ej. la identidad del usuario que pidió el análisis).</summary>
-    public long Start(SantallaRuntime rt, ScanKind kind, IReadOnlyList<string> paths, bool useReputation, Func<string, bool>? include = null, IDisposable? owner = null)
+    public long Start(SantallaRuntime rt, ScanKind kind, IReadOnlyList<string> paths, bool useReputation, Func<string, bool>? include = null, IDisposable? owner = null, bool useCache = true)
     {
         Cleanup();
         var id = Interlocked.Increment(ref _next);
@@ -138,6 +138,7 @@ public sealed class ScanJobManager
             Kind = kind,
             Paths = paths,
             UseReputation = useReputation,
+            UseCache = useCache,
             Include = include,
             OnResult = r =>
             {
@@ -201,8 +202,8 @@ public sealed class LocalBackend(SantallaRuntime rt) : ISantallaBackend
 
     public bool IsService => false;
 
-    public Task<long> StartScanAsync(ScanKind kind, IReadOnlyList<string>? paths, bool useReputation) =>
-        Task.FromResult(_jobs.Start(rt, kind, ResolvePaths(kind, paths), useReputation));
+    public Task<long> StartScanAsync(ScanKind kind, IReadOnlyList<string>? paths, bool useReputation, bool useCache = true) =>
+        Task.FromResult(_jobs.Start(rt, kind, ResolvePaths(kind, paths), useReputation, useCache: useCache));
 
     public static IReadOnlyList<string> ResolvePaths(ScanKind kind, IReadOnlyList<string>? paths) => kind switch
     {

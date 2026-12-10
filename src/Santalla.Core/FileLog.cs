@@ -34,7 +34,15 @@ public sealed class FileLog : ISantallaLog
     public void Info(string message) => Write("INFO", message, "santalla");
     public void Warn(string message) => Write("WARN", message, "santalla");
     public void Error(string message, Exception? ex = null) =>
-        Write("ERROR", ex is null ? message : $"{message} :: {ex.GetType().Name}: {ex.Message}", "santalla");
+        Write("ERROR", ex is null ? message : $"{message} :: {Describe(ex)}", "santalla");
+
+    /// <summary>Tipo y mensaje de la excepción y de sus causas internas (p. ej. el motivo real de una TypeInitializationException).</summary>
+    public static string Describe(Exception ex)
+    {
+        var parts = new List<string>();
+        for (var e = ex; e is not null && parts.Count < 5; e = e.InnerException) parts.Add($"{e.GetType().Name}: {e.Message}");
+        return string.Join(" <- ", parts);
+    }
     public void Audit(string action, string detail)
     {
         Write("AUDIT", $"{action} {detail}", "audit");
