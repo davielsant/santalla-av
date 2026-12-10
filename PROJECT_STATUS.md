@@ -1,6 +1,6 @@
 ﻿# PROJECT_STATUS — Santalla AV
 
-Última actualización: 2026-12-10 · Versión **0.3.1** · Proyecto de evolución V2: **Fases A y B completadas** y validadas en VM (Windows 10 1607 y Windows 11) · siguiente: Fase C (ETW, AMSI, memoria) · 112 pruebas en verde
+Última actualización: 2026-12-10 · Versión **0.3.1** · Proyecto de evolución V2: **Fases A y B completadas** y validadas en VM (Windows 10 1607 y Windows 11) · siguiente: Fase C (ETW, AMSI, memoria) · 113 pruebas en verde
 
 Documentos del proyecto V2:
 * [docs/AUDIT_V2.md](docs/AUDIT_V2.md): auditoría y seguimiento de hallazgos.
@@ -172,7 +172,7 @@ Leyenda: ✅ implementado y probado · 🧪 implementado, prueba parcial · ⏳ 
 ## Registro de cambios
 
 * 2026-12-10 (v0.3.1, laboratorio de VM) — Primeras pruebas en máquinas limpias (Windows 10 1607 sin actualizar y
-  Windows 11) por SSH desde el equipo de desarrollo. Corregidos 7 fallos (L1–L7 en docs/AUDIT_V2.md): el servicio ya
+  Windows 11) por SSH desde el equipo de desarrollo. Corregidos 10 fallos (L1–L10 en docs/AUDIT_V2.md): el servicio ya
   no se detiene si falta WMI; YARA incluye su runtime de Visual C++; un fallo de YARA ya no rechaza las reglas; clamd
   solo carga las bases permitidas por el perfil de uso; instalador siempre en 64 bits y con .NET Framework 4.8 opcional;
   detección de arrays de códigos de carácter y de descarga+ejecución con certutil.

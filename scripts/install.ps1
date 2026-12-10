@@ -59,10 +59,12 @@ trap {
 
 # Reintenta una operación de archivos: el propio Defender, el indexador o una ventana del Explorador pueden mantener
 # abierto un archivo unos segundos después de detener los procesos de Santalla.
+# Devuelve SOLO $true/$false: cualquier otra salida en la canalización convertiría un fallo en un valor "verdadero"
+# (pasó en 0.3.1: una actualización no se aplicó y el instalador informó de éxito).
 function Invoke-Retry([scriptblock]$Action, [int]$Tries = 15) {
     for ($i = 1; $i -le $Tries; $i++) {
-        try { & $Action; return $true }
-        catch { if ($i -eq $Tries) { "Reintentos agotados: $($_.Exception.Message)"; return $false }; Start-Sleep 2 }
+        try { & $Action | Out-Null; return $true }
+        catch { if ($i -eq $Tries) { Write-Host "Reintentos agotados: $($_.Exception.Message)"; return $false }; Start-Sleep 2 }
     }
 }
 
@@ -172,13 +174,13 @@ $installed = Get-ItemProperty $regKey -ErrorAction SilentlyContinue
 "Santalla AV $($manifest.version) · origen $Source · destino $Target"
 if ($installed) { "Instalación previa: versión $($installed.Version), estado $($installed.State)" }
 
-$bad = Test-Files $manifest $Source
+$bad = @(Test-Files $manifest $Source)
 if ($bad.Count -gt 0) { throw "El paquete está dañado o fue modificado ($($bad.Count) archivos no coinciden con el manifiesto, p. ej. $($bad[0]))" }
 "Paquete verificado: $(@($manifest.files).Count) archivos coinciden con manifest.json"
 
 if ($Repair) {
     if (-not (Test-Path $Target)) { throw "No hay instalación que reparar en $Target" }
-    $broken = Test-Files $manifest $Target
+    $broken = @(Test-Files $manifest $Target)
     "Reparación: $($broken.Count) archivos dañados o ausentes"
     Stop-Santalla
     foreach ($rel in $broken) {
@@ -211,7 +213,7 @@ if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
 New-Item -ItemType Directory -Force $staging | Out-Null
 Copy-Item (Join-Path $Source "*") $staging -Recurse -Force -Exclude 'install.ps1'
 Copy-Item (Join-Path $Source "install.ps1") $staging -Force
-$bad = Test-Files $manifest $staging
+$bad = @(Test-Files $manifest $staging)
 if ($bad.Count -gt 0) { throw "La copia de preparación no coincide con el manifiesto ($($bad.Count) archivos)" }
 
 Stop-Santalla
@@ -228,10 +230,12 @@ else {
     # La carpeta sigue bloqueada por otro proceso: se copian los archivos encima y se verifica contra el manifiesto.
     "No se pudo intercambiar la carpeta del programa (bloqueada); se actualiza copiando los archivos encima."
     if (-not (Invoke-Retry { Copy-Item (Join-Path $staging "*") $Target -Recurse -Force -ErrorAction Stop })) { throw "No se pudieron copiar los archivos nuevos" }
-    $bad = Test-Files $manifest $Target
-    if ($bad.Count -gt 0) { throw "Tras copiar, $($bad.Count) archivos no coinciden con el manifiesto (p. ej. $($bad[0]))" }
     Remove-Item $staging -Recurse -Force -ErrorAction SilentlyContinue
 }
+# Comprobación final, sea cual sea el camino: lo instalado debe ser exactamente el paquete nuevo.
+$bad = @(Test-Files $manifest $Target)
+if ($bad.Count -gt 0) { throw "La instalación no coincide con el paquete: $($bad.Count) archivos distintos (p. ej. $($bad[0]))" }
+"Programa verificado: $(@($manifest.files).Count) archivos coinciden con el paquete."
 
 # Configuración inicial (solo instalaciones nuevas): perfil de uso. Las existentes conservan su configuración.
 $settings = Join-Path $data "settings.json"

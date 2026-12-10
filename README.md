@@ -7,10 +7,10 @@ Antivirus modular para **Windows 11 y Windows 10 x64** (C#/.NET 10, SQLite, YARA
 * Modelo de seguridad en el que **solo el servicio modifica los datos protegidos**.
 
 > **Estado (2026-12-10, v0.3.1):** fases 1–3 implementadas; proyecto de evolución V2 en curso.
-> * **Probado en máquinas virtuales limpias** (Windows 10 1607 sin actualizar y Windows 11): instalación, actualización y desinstalación reales. Se corrigieron 7 fallos que solo aparecían fuera del equipo de desarrollo ([hallazgos](docs/AUDIT_V2.md#hallazgos-del-laboratorio-de-vm-v031-2026-12-10)).
+> * **Probado en máquinas virtuales limpias** (Windows 10 1607 sin actualizar y Windows 11): instalación, actualización y desinstalación reales. Se corrigieron 10 fallos que solo aparecían fuera del equipo de desarrollo ([hallazgos](docs/AUDIT_V2.md#hallazgos-del-laboratorio-de-vm-v031-2026-12-10)).
 > * **Fase B completada:** motor de detección multicapa. Banco de falsos positivos: **0 maliciosos y 2 sospechosos en 6 467 archivos legítimos** ([resultados](docs/TEST_RESULTS.md)).
 > * **Fase A completada:** auditoría integral, corrección de una escalada local a SYSTEM, permisos de ProgramData, IPC autenticada, perfil de licencias comercial, instalador con verificación y rollback.
-> * **112/112 pruebas automatizadas en verde.**
+> * **113/113 pruebas automatizadas en verde.**
 > * Detalle: [PROJECT_STATUS.md](PROJECT_STATUS.md) · [auditoría](docs/AUDIT_V2.md) · [resultados](docs/TEST_RESULTS.md).
 
 Santalla AV es una **capa complementaria**: convive con Microsoft Defender (nunca lo desactiva) y no pretende

@@ -36,8 +36,25 @@ public sealed class SqliteDb
         var c = new SqliteConnection(_connectionString);
         c.Open();
         Exec(c, ReadOnly ? "PRAGMA busy_timeout=10000;" : "PRAGMA foreign_keys=ON; PRAGMA busy_timeout=10000; PRAGMA synchronous=NORMAL;");
+        if (!ReadOnly) PersistWal(c);
         return c;
     }
+
+    /// <summary>
+    /// Conserva los archivos -wal y -shm al cerrar la última conexión. Los usuarios solo tienen lectura sobre la carpeta
+    /// de datos y no pueden crearlos: sin ellos, una apertura en solo lectura de una base WAL falla con "SQLite Error 14:
+    /// unable to open database file" mientras el servicio está detenido o arrancando (visto en Windows 10 1607).
+    /// </summary>
+    private static void PersistWal(SqliteConnection c)
+    {
+        const int SqliteFcntlPersistWal = 10;
+        var on = 1;
+        try { _ = sqlite3_file_control(c.Handle!.DangerousGetHandle(), "main\0"u8.ToArray(), SqliteFcntlPersistWal, ref on); }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { }
+    }
+
+    [System.Runtime.InteropServices.DllImport("e_sqlite3", CallingConvention = System.Runtime.InteropServices.CallingConvention.Cdecl)]
+    private static extern int sqlite3_file_control(IntPtr db, byte[] dbName, int op, ref int arg);
 
     /// <summary>Cierra conexiones agrupadas para poder copiar/reemplazar el archivo (actualizaciones, rollback).</summary>
     public void ReleaseFile()

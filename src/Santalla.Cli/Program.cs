@@ -52,6 +52,13 @@ catch (Microsoft.Data.Sqlite.SqliteException ex) when (ex.SqliteErrorCode == 8)
     Console.Error.WriteLine("Error: esta orden modifica datos protegidos y con el servicio instalado solo puede hacerlo el servicio.");
     return 1;
 }
+catch (Microsoft.Data.Sqlite.SqliteException ex) when (ex.SqliteErrorCode == 14)
+{
+    // SQLITE_CANTOPEN: sin permiso para crear los archivos auxiliares de la base (servicio detenido en una instalación
+    // anterior a 0.3.1, o datos movidos).
+    Console.Error.WriteLine("Error: no se pueden abrir los datos de Santalla AV. Compruebe que el servicio \"Santalla AV\" está en marcha.");
+    return 1;
+}
 catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or ArgumentException or KeyNotFoundException)
 {
     Console.Error.WriteLine("Error: " + ex.Message);

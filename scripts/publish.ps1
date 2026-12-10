@@ -64,8 +64,22 @@ $files = Get-ChildItem $Out -Recurse -File | Where-Object Name -ne 'manifest.jso
     Set-Content (Join-Path $Out "manifest.json") -Encoding UTF8
 
 $zip = "$Out.zip"
-if (Test-Path $zip) { Remove-Item $zip }
-Compress-Archive -Path (Join-Path $Out "*") -DestinationPath $zip
+# Compress-Archive omite sin error un archivo que otro proceso tiene abierto (p. ej. el análisis en tiempo real): el ZIP
+# se comprueba contra el manifiesto y se repite si falta algo.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$expected = @($files | ForEach-Object { $_.path }) + 'manifest.json'
+for ($attempt = 1; ; $attempt++) {
+    if (Test-Path $zip) { Remove-Item $zip }
+    Compress-Archive -Path (Join-Path $Out "*") -DestinationPath $zip
+    $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+    $entries = @($archive.Entries | ForEach-Object { $_.FullName.Replace('/', '\') })
+    $archive.Dispose()
+    $missing = @($expected | Where-Object { $_ -notin $entries })
+    if ($missing.Count -eq 0) { break }
+    if ($attempt -ge 3) { throw "El ZIP no contiene $($missing.Count) archivos del manifiesto (p. ej. $($missing[0]))" }
+    "ZIP incompleto ($($missing.Count) archivos, p. ej. $($missing[0])): se repite"
+    Start-Sleep 5
+}
 # Hashes publicables (para comprobar la descarga sin certificado de editor).
 $sums = "$Out-SHA256SUMS.txt"
 @("$((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant())  $(Split-Path $zip -Leaf)",

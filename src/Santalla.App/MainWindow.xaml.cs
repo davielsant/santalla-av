@@ -109,7 +109,29 @@ public partial class MainWindow : Window
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         SideStatus.Text = "Cargando motores…";
-        (_rt, _backend) = await Task.Run(Protection.ClientRuntime.Create);
+        // Con el servicio detenido o arrancando, las bases pueden no poder abrirse en solo lectura (SQLite 14): se espera
+        // al servicio en lugar de mostrar un error técnico.
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                (_rt, _backend) = await Task.Run(Protection.ClientRuntime.Create);
+                break;
+            }
+            catch (Microsoft.Data.Sqlite.SqliteException ex) when (ex.SqliteErrorCode == 14)
+            {
+                if (attempt >= 20)
+                {
+                    MessageBox.Show("No se pueden abrir los datos de Santalla AV: el servicio no está en marcha.\n\n" +
+                        "Compruebe el servicio \"Santalla AV\" (services.msc) o vuelva a ejecutar el instalador.",
+                        "Santalla AV", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    Close();
+                    return;
+                }
+                SideStatus.Text = "Esperando al servicio de Santalla AV…";
+                await Task.Delay(3000);
+            }
+        }
         _rt.Log.Line += line => Dispatcher.BeginInvoke(() => AppendLog(line));
         _tray = new System.Windows.Forms.NotifyIcon
         {

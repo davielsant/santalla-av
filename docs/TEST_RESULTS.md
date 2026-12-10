@@ -27,7 +27,8 @@ Los fallos L1–L7 se detallan en [AUDIT_V2.md](AUDIT_V2.md#hallazgos-del-labora
 | Desinstalación real (`-RemoveData -Force`) | ✅ 9 señuelos retirados, sin restos (incluida la ubicación de 32 bits) | — |
 | Actualización sobre una instalación existente | ✅ (28–61 s) | ✅ (85–134 s) |
 | Integridad (`santalla verify`) | ✅ 714 archivos | ✅ |
-| Monitor de procesos | ⚠️ no disponible: WMI necesita un .NET Framework posterior a 4.6.2. El servicio sigue funcionando y avisa | ✅ traza de kernel (WMI) |
+| Monitor de procesos | ⚠️ con 4.6.2 no disponible (el servicio sigue y avisa); ✅ **tras instalar .NET Framework 4.8 desde el paquete y reiniciar: traza de kernel activa** | ✅ traza de kernel (WMI) |
+| Interfaz/CLI sin elevar con el servicio **detenido** | ❌ "SQLite Error 14" (lo vio el usuario) → ✅ abre y muestra la protección desactivada | ✅ |
 | YARA | ✅ 5 reglas activas | ✅ |
 | Muestras sintéticas (descarga y ejecución en PowerShell, `-EncodedCommand`, JS con array de códigos, `certutil` a `%TEMP%`, borrado de instantáneas) | **5/5** sospechosas (antes de corregir: 3/5) | **5/5** |
 | Falsos positivos: `System32\drivers` completo | 0 de 522 | 0 de 546 |
@@ -52,9 +53,16 @@ Los fallos L1–L7 se detallan en [AUDIT_V2.md](AUDIT_V2.md#hallazgos-del-labora
 * Banco de falsos positivos con la lógica 7: **4 638 archivos** legítimos (paquetes npm, Documentos y proyectos de desarrollo). Solo 3 sospechosos, y los tres son las muestras sospechosas sintéticas del propio proyecto, así que **0 falsos positivos**. La regla nueva `bat.download_run` no se activó en ningún archivo legítimo.
 * Pruebas automatizadas: **112/112** (7 nuevas).
 
+### Segunda ronda (error de la interfaz y .NET Framework 4.8)
+* El usuario abrió la interfaz en las dos VM. En 1607 apareció "SQLite Error 14" (L8): se reprodujo con el servicio detenido y se corrigió. La prueba unitaria nueva falla sin la corrección.
+* Se descargó de Microsoft `ndp48-x86-x64-allos-enu.exe` (115,7 MB, versión 4.8.04115, firma válida de Microsoft Corporation) y se incluyó en `prereqs\`. El instalador lo detectó (release 394802), lo instaló (código 3010, pide reiniciar) y, tras reiniciar, el monitor de procesos funcionó en 1607.
+* En esa actualización la carpeta del programa estaba bloqueada y el instalador **informó de éxito sin haber actualizado** (L9). Corregido y comprobado: con la carpeta bloqueada da error, y tras liberarla verifica los 715 archivos.
+* La publicación generó un ZIP sin `clambc.exe` (L10). El manifiesto lo detectó y ahora se comprueba al publicar.
+* Pruebas automatizadas: **113/113**.
+
 ### No verificado
-* **Que .NET Framework 4.8 resuelva WMI en 1607.** El instalador ya instala 4.8 si el paquete incluye `prereqs\ndp48*.exe`, pero el instalador sin conexión de Microsoft aún no se ha descargado.
-* La interfaz gráfica en las VM: requiere una sesión interactiva y no se puede probar por SSH.
+* La interfaz gráfica completa en las VM: el usuario solo confirmó que abre. No se ha recorrido cada pantalla.
+* El último cambio de la CLI (mensaje en lugar de fallo no controlado ante el error 14) está probado en el equipo de desarrollo, pero no se desplegó en las VM.
 * La tasa de detección con malware real (pendiente: muestras que descargue el usuario dentro de la VM).
 * La reparación (`-Repair`) en uso real.
 

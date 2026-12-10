@@ -41,6 +41,23 @@ public class ServiceChannelTests : IDisposable
     }
 
     [Fact]
+    public void Wal_files_survive_the_writer_so_read_only_clients_can_open_the_database()
+    {
+        // Laboratorio 1607: con el servicio detenido, la GUI (sin permiso de escritura) fallaba con SQLite Error 14
+        // porque SQLite borraba -wal/-shm al cerrar y un lector de solo lectura no puede crearlos.
+        var dir = TestEnv.NewDir("wal-");
+        var path = Path.Combine(dir, "t.db");
+        var writer = new Santalla.Data.SqliteDb(path, "CREATE TABLE IF NOT EXISTS t (x INTEGER);");
+        using (var c = writer.Open()) Santalla.Data.SqliteDb.Exec(c, "INSERT INTO t VALUES (1);");
+        SqliteConnection.ClearAllPools();
+        Assert.True(File.Exists(path + "-wal"), "-wal borrado al cerrar");
+        Assert.True(File.Exists(path + "-shm"), "-shm borrado al cerrar");
+        var reader = new Santalla.Data.SqliteDb(path, "", readOnly: true);
+        using var r = reader.Open();
+        Assert.Equal(1, Santalla.Data.SqliteDb.Scalar(r, "SELECT COUNT(*) FROM t"));
+    }
+
+    [Fact]
     public void Error_logs_include_the_inner_cause()
     {
         var ex = new TypeInitializationException("System.Management.ManagementPath", new DllNotFoundException("wminet_utils.dll"));
